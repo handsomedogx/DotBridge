@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DotBridge · Windows 远程控制台</title>
+  <link rel="icon" href="/static/mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M4 6h3l2-3h6l2 3h3q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="pointer" viewBox="0 0 24 24"><path d="M4 3l17 8-7 2 5 6-3 2-5-6-3 6Z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5M8 21H3v-5"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8m7-11v5l4 2"/></symbol>
+    <symbol id="door" viewBox="0 0 24 24"><path d="M10 3H4v18h6M9 12h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
+  </svg>
+  <header>
+    <div class="bar">
+      <span class="brand"><img src="/static/mark.svg" width="32" height="32" alt="">DotBridge</span>
+      <span class="subtitle">Windows 远程控制台</span>
+      <span class="spacer"></span>
+      <span class="connection"><svg><use href="#lock"/></svg><span id="connection"></span></span>
+      <button id="logout" class="plain" hidden><svg><use href="#door"/></svg>退出登录</button>
+    </div>
+  </header>
+  <main id="welcome">
+    <section class="intro">
+      <div class="art"><img src="/static/desktop.svg" alt="" width="520" height="440"></div>
+      <form id="login">
+        <div class="eyebrow"><i></i> DOTBRIDGE &nbsp; / &nbsp; WINDOWS</div>
+        <h1>登录控制台</h1>
+        <p>使用这台设备的访问口令建立会话。</p>
+        <label for="password">访问口令</label>
+        <div class="secret">
+          <svg><use href="#lock"/></svg>
+          <input id="password" type="password" maxlength="256" autocomplete="current-password" placeholder="请输入访问口令" required>
+          <button type="button" id="reveal" class="plain" aria-label="显示口令">显示</button>
+        </div>
+        <button class="primary" type="submit">登录 <svg><use href="#arrow"/></svg></button>
+        <div id="loginError" role="alert"></div>
+      </form>
+    </section>
+  </main>
+  <main id="console" hidden>
+    <div class="device">
+      <div class="win" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div>
+        <div class="row"><strong id="machine"></strong><span class="online" id="online">在线</span></div>
+        <div id="spec"></div>
+      </div>
+      <div class="spacer"></div>
+      <span id="lease"></span>
+      <button id="acquire" class="accent">获取控制权</button>
+      <button id="release">释放控制</button>
+      <button class="danger" id="emergency"><svg><use href="#stop"/></svg>停止控制</button>
+    </div>
+    <div class="workspace">
+      <section id="preview" class="panel">
+        <div class="toolbar">
+          <h2><svg><use href="#monitor"/></svg>屏幕预览</h2>
+          <div class="spacer"></div>
+          <select id="mode" aria-label="截图清晰度">
+            <option value="auto">自适应</option><option value="raw">原始分辨率</option>
+          </select>
+          <select id="area" aria-label="截图范围">
+            <option value="all">整个屏幕</option><option value="region">指定区域</option>
+          </select>
+          <button id="capture" class="primary"><svg><use href="#camera"/></svg>获取截图</button>
+        </div>
+        <div id="region" hidden>
+          <label>起点 X<input id="rx" type="number"></label>
+          <label>起点 Y<input id="ry" type="number"></label>
+          <label>宽度<input id="rw" type="number" min="1"></label>
+          <label>高度<input id="rh" type="number" min="1"></label>
+          <span>物理像素</span>
+        </div>
+        <div id="viewport">
+          <div id="empty">
+            <div class="reticle"><svg><use href="#monitor"/></svg></div>
+            <h3>等待获取截图</h3>
+            <p id="prompt"></p>
+          </div>
+          <div id="picture" hidden>
+            <img id="screen" alt="当前 Windows 桌面截图，点击选择坐标" draggable="false">
+            <span id="marker" hidden></span>
+          </div>
+        </div>
+        <div class="foot">
+          <span id="details">尚无截图</span>
+          <span id="expires"></span>
+          <div class="spacer"></div>
+          <button id="smaller" class="plain" aria-label="缩小" title="缩小">−</button>
+          <button id="fit" class="plain" title="适应窗口" aria-label="适应窗口">100%</button>
+          <button id="larger" class="plain" aria-label="放大" title="放大">+</button>
+          <button id="fullscreen" class="plain"><svg><use href="#expand"/></svg>全屏</button>
+          <button class="danger" id="fullStop">停止控制</button>
+        </div>
+      </section>
+      <aside>
+        <section class="panel actions">
+          <div class="toolbar"><h2><svg><use href="#pointer"/></svg>操作面板</h2></div>
+          <nav aria-label="动作类型">
+            <button data-tab="mouse" aria-pressed="true">鼠标</button>
+            <button data-tab="keyboard" aria-pressed="false">键盘</button>
+            <button data-tab="typing" aria-pressed="false">文字</button>
+            <button data-tab="apps" aria-pressed="false">应用</button>
+          </nav>
+          <div class="tab" id="mouse">
+            <div class="coords">
+              <label>图片 X<input id="x" type="number" min="0" placeholder="选择横坐标"></label>
+              <label>图片 Y<input id="y" type="number" min="0" placeholder="选择纵坐标"></label>
+            </div>
+            <div id="physical">点击截图选点，或输入图片坐标</div>
+            <div class="buttons">
+              <button class="accent" data-click="left">单击</button><button data-click="double">双击</button><button data-click="right">右击</button>
+            </div>
+            <div class="buttons scroll">
+              <label>滚动格数<input id="steps" type="number" value="3" min="1" max="20"></label>
+              <button data-scroll="1">↑ 上滚</button><button data-scroll="-1">↓ 下滚</button>
+            </div>
+          </div>
+          <div class="tab" id="keyboard" hidden>
+            <label>按键或组合键<input id="keys" placeholder="例如 Ctrl+A 或 Enter" autocomplete="off" spellcheck="false"></label>
+            <button class="accent wide" id="sendKeys">发送按键</button>
+            <div class="buttons shortcuts">
+              <button data-key="enter">Enter</button><button data-key="esc">Esc</button><button data-key="tab">Tab</button>
+              <button data-key="backspace">退格</button><button data-key="ctrl+c">复制</button><button data-key="ctrl+v">粘贴</button>
+            </div>
+          </div>
+          <div class="tab" id="typing" hidden>
+            <label>输入文字<textarea id="text" maxlength="2000" rows="4" placeholder="发送至当前焦点窗口" autocomplete="off" spellcheck="false"></textarea></label>
+            <button id="sendText" class="accent wide">发送文字</button>
+            <p>操作日志不保存输入内容。</p>
+          </div>
+          <div class="tab" id="apps" hidden>
+            <label>允许启动的应用</label>
+            <button data-app="calculator" class="wide">启动计算器<svg><use href="#arrow"/></svg></button>
+            <button data-app="notepad" class="wide">启动记事本<svg><use href="#arrow"/></svg></button>
+          </div>
+          <div id="feedback" role="status"></div>
+        </section>
+        <section id="activity" class="panel">
+          <div class="toolbar"><h2><svg><use href="#history"/></svg>操作日志</h2><span class="spacer"></span><button id="refreshLog" class="plain">刷新日志</button></div>
+          <ol id="logs" aria-label="最近操作"></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
