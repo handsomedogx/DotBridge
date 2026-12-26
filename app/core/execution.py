@@ -1,4 +1,4 @@
-"""Bounded input and one post-action screenshot. No automatic retries or queue."""
+"""One explicit request at a time. Never infer a business outcome from input delivery."""
 
 import asyncio
 
@@ -6,13 +6,31 @@ from fastapi import HTTPException, Request
 from mss.exception import ScreenShotError
 from starlette.concurrency import run_in_threadpool
 
-from app.api.models import Execution, Launch
+from app.api.models import Drag, Element, Execution, Expect, Key, Point, Window
 from app.core import guard
 from app.core.control import Bridge, Session
 from app.core.screen import Frame, capture_frame
 
-LAUNCH_TIMEOUT = 8.0
-PROBE_INTERVAL = 0.08
+
+def match_goal(tree, expect: Expect):
+    if tree["status"] not in ("ok", "partial"):
+        return "unverified"
+    if expect.window and expect.window not in tree["window"]:
+        return "mismatch"
+    if (
+        expect.text
+        and not any(
+            expect.text in n.get(field, "")
+            for n in tree["nodes"]
+            if not n["state"]["password"]
+            for field in ("name", "text")
+        )
+        and not any(
+            expect.text in p for p in tree.get("content", {}).get("paragraphs", [])
+        )
+    ):
+        return "unverified" if tree["status"] == "partial" else "mismatch"
+    return "matched"
 
 
 async def perform(
@@ -21,140 +39,183 @@ async def perform(
     session: Session,
     command: Execution,
     source: Frame,
-    point: tuple | None,
     request: Request,
 ):
     adapter = bridge.adapter
     batch = len(command.actions) > 1
-    delay = command.wait_ms / 1000
     completed = 0
-    reason = None
-    fresh = None
-    launching = isinstance(command.actions[0], Launch)
-    ticket = None
+    goal = "unverified"
+    last_point = None
+    baseline = source
+    observed = None
+    deadline = 0
+    receipt = session.receipts[command.action_id]
 
     def active():
         bridge.expire()
         return bridge.active == command.action_id and bridge.owner is session
 
-    def reply(status, problem=None):
+    def reply(status, reason=None, fresh=None):
         return {
             "action_id": command.action_id,
             "status": status,
-            "reason": problem,
+            "reason": reason,
+            "sent": None if status == "unknown" else completed > 0,
+            "captured": fresh is not None,
+            "goal": goal,
             "completed": completed,
             "total": len(command.actions),
-            "physical": point if completed else None,
+            "physical": last_point,
             "frame": fresh,
             "control": bridge.lease(session),
+            "image_bytes": fresh["image_bytes"] if fresh else 0,
         }
 
-    def preflight():
-        if not source.matches(adapter.device()):
+    def preflight(step):
+        if not baseline.matches(adapter.device()):
             return "screen_changed"
         if batch:
-            return guard.check(adapter, source.region, source.focus, source.signature)
+            return guard.check(
+                adapter, baseline.region, baseline.focus, baseline.signature
+            )
+        if isinstance(step, Element) and not baseline.focus:
+            return "focus_changed"
+        if (
+            baseline.focus
+            and not isinstance(step, Window)
+            and adapter.focus() != baseline.focus
+        ):
+            return "focus_changed"
         return None
 
-    async def wait_for_window():
-        # A successful process spawn does not imply a visible or focused window.
-        # Only launches need this wait. Let stop/release interrupt every probe.
-        if ticket is None:
-            return "launch_unconfirmed"
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + LAUNCH_TIMEOUT
-        consecutive = 0
-        while loop.time() < deadline:
-            if await request.is_disconnected():
-                return "disconnected"
-            async with gate:
-                if not active():
-                    return "stopped"
-                try:
-                    ready = await run_in_threadpool(
-                        adapter.launch_ready, ticket, activate=True
-                    )
-                except (OSError, RuntimeError):
-                    return "launch_unconfirmed"
-            consecutive = consecutive + 1 if ready else 0
-            if consecutive >= 3:
-                return None
-            await asyncio.sleep(PROBE_INTERVAL)
-        return "launch_timeout"
+    def capture():
+        return capture_frame(adapter, adapter.device(), source.mode, source.region)
 
-    for step in command.actions:
+    reason = None
+    for index, step in enumerate(command.actions):
+        last = index + 1 == len(command.actions)
         if await request.is_disconnected():
             return reply("paused", "disconnected")
         async with gate:
             if not active():
                 return reply("paused", "stopped")
-        # A guard capture can be slow. Never hold the lease lock while waiting
-        # for pixels, between actions, or during post-action image encoding.
         try:
-            reason = await run_in_threadpool(preflight)
+            reason = await run_in_threadpool(preflight, step)
         except (OSError, RuntimeError, ScreenShotError):
             reason = "screen_changed"
-        async with gate:
-            if not active():
-                return reply("paused", "stopped")
-            if bridge.now() >= bridge.frame_until:
-                reason = "stale_frame"
-            if reason:
-                break
-            try:
-                ticket = await run_in_threadpool(bridge.dispatch, step, point)
-            except HTTPException:
-                return reply("unknown", "action_failed")
-            completed += 1
-            session.receipts[command.action_id].update(
-                completed=completed, physical=point
-            )
-            bridge.renew(session)
-        if completed < len(command.actions):
-            # Allow the target to process the preceding keystroke before checking again.
-            await asyncio.sleep(max(delay, 0.06))
-        elif launching:
-            problem = await wait_for_window()
-            if problem:
-                bridge.log("launch", "paused")
-                return reply("paused", problem)
-        elif command.refresh:
-            await asyncio.sleep(delay)
-
-    if reason:
-        bridge.log("batch" if batch else "action", "paused")
-    if command.refresh:
-        async with gate:
-            if not active():
-                return reply("paused", "stopped")
-            deadline = bridge.now() + bridge.config.frame_ttl
+        if reason:
+            return reply("paused", reason)
+        if await request.is_disconnected():
+            return reply("paused", "disconnected")
+        copying = isinstance(step, Key) and step.keys == ["ctrl", "c"] and last
+        before = 0
         try:
-            device = await run_in_threadpool(adapter.device)
-            if launching and not await run_in_threadpool(adapter.launch_ready, ticket):
-                return reply("paused", "launch_focus_lost")
-            image = await run_in_threadpool(
-                capture_frame, adapter, device, source.mode, source.region
+            async with gate:
+                if not active():
+                    return reply("paused", "stopped")
+                if bridge.now() >= bridge.frame_until:
+                    return reply("paused", "stale_frame")
+                target = bridge.resolve(baseline, step)
+                if copying and hasattr(adapter, "clipboard_sequence"):
+                    before = adapter.clipboard_sequence()
+                if not isinstance(step, Drag):
+                    await run_in_threadpool(bridge.dispatch, step, baseline, target)
+            if isinstance(step, Drag):
+                # Let emergency stop through while the adapter holds the mouse.
+                # Cancellation always releases the button in the adapter's finally.
+                def cancelled():
+                    return (
+                        bridge.active != command.action_id
+                        or bridge.owner is not session
+                        or bridge.now() >= bridge.until
+                    )
+
+                await run_in_threadpool(
+                    bridge.dispatch, step, baseline, target, cancelled
+                )
+        except HTTPException as error:
+            uncertain = error.status_code == 503 or (
+                isinstance(step, Drag) and error.detail == "stopped"
             )
-            if launching and (
-                not image.focus
-                or not await run_in_threadpool(adapter.launch_ready, ticket)
-            ):
-                return reply("paused", "launch_focus_lost")
-            if not image.matches(await run_in_threadpool(adapter.device)):
+            return reply("unknown" if uncertain else "paused", error.detail)
+        async with gate:
+            completed += 1
+            if isinstance(step, Point):
+                last_point = (
+                    baseline.point(step.to_x, step.to_y)
+                    if isinstance(step, Drag)
+                    else target
+                )
+            elif isinstance(step, Element) and step.action == "click":
+                b = target["bounds"]
+                last_point = (b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+            receipt.update(completed=completed, physical=last_point, sent=True)
+            if not active():
+                return reply("paused", "stopped")
+            bridge.renew(session)
+        if not last or step.expect or command.refresh or copying:
+            await asyncio.sleep(
+                max(command.wait_ms / 1000, 0.06 if not last or copying else 0)
+            )
+
+        async with gate:
+            if not active():
+                return reply("paused", "stopped")
+            if before:
+                after = adapter.clipboard_sequence()
+                if (
+                    after
+                    and after != before
+                    and baseline.focus
+                    and adapter.focus() == baseline.focus
+                ):
+                    bridge.copy_grant = (
+                        command.action_id,
+                        after,
+                        min(bridge.until, bridge.now() + 15),
+                    )
+        if not step.expect and not (last and command.refresh):
+            continue
+
+        # Check explicit postconditions against a fresh view. Only the final image
+        # (or the stopping point) may be returned. Internal reads never extend a lease.
+        if batch and adapter.focus() != baseline.focus:
+            return reply("paused", "focus_changed")
+        deadline = bridge.now() + bridge.config.frame_ttl
+        try:
+            observed = await run_in_threadpool(capture)
+            if not observed.matches(await run_in_threadpool(adapter.device)):
                 return reply("paused", "screen_changed")
         except (OSError, RuntimeError, ValueError, ScreenShotError):
-            return reply("paused" if reason else "sent", reason or "capture_failed")
+            return reply(
+                "paused" if step.expect or not last else "sent", "capture_failed"
+            )
+        async with gate:
+            if not active():
+                return reply("paused", "stopped")
+            if batch and observed.focus != baseline.focus:
+                return reply("paused", "focus_changed")
+            if step.expect:
+                outcome = match_goal(observed.tree, step.expect)
+                if outcome != "matched":
+                    goal = outcome
+                    reason = "expectation_failed"
+                    break
+                if last:
+                    goal = "matched"
+                baseline = observed
+            elif batch and guard.changed(baseline.signature, observed.signature):
+                reason = "screen_changed"
+                break
+
+    fresh = None
+    if command.refresh and observed is not None:
         async with gate:
             if not active():
                 return reply("paused", "stopped")
             if bridge.now() >= deadline:
                 return reply("paused", "stale_frame")
-            if batch and not reason:
-                if not image.focus or image.focus != source.focus:
-                    reason = "focus_changed"
-                elif guard.changed(source.signature, image.signature):
-                    reason = "screen_changed"
-            bridge.frame = image
+            bridge.frame = observed
             bridge.frame_until = min(deadline, bridge.until)
-            fresh = {**image.payload(), "seconds": bridge.frame_until - bridge.now()}
-    return reply("paused" if reason else "sent", reason)
+            fresh = {**observed.payload(), "seconds": bridge.frame_until - bridge.now()}
+    return reply("paused" if reason else "sent", reason, fresh)

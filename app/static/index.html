@@ -10,6 +10,7 @@
   <script defer src="/static/app.js"></script>
   <script defer src="/static/commands.js"></script>
   <script defer src="/static/observe.js"></script>
+  <script defer src="/static/inspector.js"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -22,16 +23,27 @@
     <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8m7-11v5l4 2"/></symbol>
     <symbol id="door" viewBox="0 0 24 24"><path d="M10 3H4v18h6M9 12h12m-5-5 5 5-5 5"/></symbol>
     <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
+    <symbol id="tree" viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="14" y="10" width="7" height="4" rx="1"/><rect x="14" y="17" width="7" height="4" rx="1"/><path d="M6 9v9q0 1 1 1h7M6 12h8"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><path d="M4 3h16v18H4ZM8 8h8m-8 4h8m-8 4h4"/></symbol>
+    <symbol id="crop" viewBox="0 0 24 24"><path d="M3 8V3h5M3 16v5h5M16 3h5v5m0 8v5h-5M8 12h8M12 8v8"/></symbol>
+    <symbol id="windows" viewBox="0 0 24 24"><rect x="7" y="3" width="15" height="13" rx="2"/><path d="M7 8H2v13h15v-5M7 7h15"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h6m5 0h7M3 17h10m5 0h3"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
   </svg>
   <header>
     <div class="bar">
       <span class="brand"><img src="/static/mark.svg" width="32" height="32" alt="">DotBridge</span>
       <span class="subtitle">Windows 远程控制台</span>
       <div id="modes" class="segment" role="group" aria-label="操作模式" hidden>
-        <button id="manualMode" aria-pressed="true">人工模式</button>
-        <button id="aiMode" aria-pressed="false">AI 模式</button>
+        <button id="aiMode" aria-pressed="true">AI 模式</button>
+        <button id="manualMode" aria-pressed="false">人工模式</button>
       </div>
       <span class="spacer"></span>
+      <div id="tools" hidden>
+        <button id="openWindows" class="plain" aria-haspopup="dialog"><svg><use href="#windows"/></svg>窗口列表</button>
+        <button id="openLogs" class="plain" aria-haspopup="dialog"><svg><use href="#history"/></svg>操作日志</button>
+        <button id="openSettings" class="plain" aria-haspopup="dialog"><svg><use href="#sliders"/></svg>设置</button>
+      </div>
       <span class="connection"><svg><use href="#lock"/></svg><span id="connection"></span></span>
       <button id="logout" class="plain" hidden><svg><use href="#door"/></svg>退出登录</button>
     </div>
@@ -54,7 +66,7 @@
       </form>
     </section>
   </main>
-  <main id="console" hidden>
+  <main id="console" class="direct" hidden>
     <div class="device">
       <div class="win" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div>
@@ -62,6 +74,7 @@
         <div id="spec"></div>
       </div>
       <div class="spacer"></div>
+      <button id="readClipboard" hidden>读取本次复制</button>
       <span id="lease"></span>
       <button id="acquire" class="accent">获取控制权</button>
       <button id="release">释放控制</button>
@@ -71,7 +84,7 @@
       <section id="preview" class="panel">
         <div class="toolbar">
           <h2><svg><use href="#monitor"/></svg>屏幕预览</h2>
-          <span id="gestureMode">点选坐标</span>
+          <span id="gestureMode">直接操作</span>
           <div class="spacer"></div>
           <select id="mode" aria-label="截图清晰度">
             <option value="auto">自适应</option><option value="raw">原始分辨率</option>
@@ -95,8 +108,10 @@
             <p id="prompt"></p>
           </div>
           <div id="picture" hidden>
-            <img id="screen" alt="当前 Windows 桌面截图，点击选择坐标" draggable="false">
+            <img id="screen" alt="当前 Windows 桌面截图，可直接单击、右击或滚动" draggable="false">
             <span id="marker" hidden></span>
+            <span id="elementHighlight" hidden></span>
+            <span id="selection" hidden></span>
           </div>
         </div>
         <output id="frameNotice" hidden></output>
@@ -104,6 +119,7 @@
           <span id="details">尚无截图</span>
           <span id="expires"></span>
           <div class="spacer"></div>
+          <button class="plain" id="boxZoom" aria-pressed="false" title="拖动框选区域，打开只读原图"><svg><use href="#crop"/></svg>框选放大</button>
           <button class="plain" id="openHD">高清观察</button>
           <button id="smaller" class="plain" aria-label="缩小" title="缩小">−</button>
           <button id="fit" class="plain" title="适应窗口" aria-label="适应窗口">100%</button>
@@ -111,50 +127,38 @@
           <button id="fullscreen" class="plain"><svg><use href="#expand"/></svg>全屏</button>
           <button class="danger" id="fullStop">停止控制</button>
         </div>
-        <section id="receipt" aria-label="操作回执" aria-live="polite">
-          <div class="summary"><strong id="outcome">等待操作</strong><span id="timing">耗时 —</span><span id="bytes">传输 —</span>
-            <button id="showLookup" aria-expanded="false" aria-controls="lookup" class="plain">查询动作状态</button>
-          </div>
-          <div id="lookup" hidden>
-            <form class="row" id="lookupForm">
-              <label for="lookupId">action_id</label>
-              <input id="lookupId" type="text" spellcheck="false" autocomplete="off" maxlength="36" required placeholder="输入动作 UUID">
-              <button class="accent" id="lookupAction" type="submit">查询回执</button>
-              <button id="verifyFrame" type="button">截图核对</button>
-            </form>
-            <output id="lookupStatus" for="lookupId"></output>
-          </div>
-          <dl>
-            <div><dt>action_id</dt><dd id="actionId">—</dd></div>
-            <div><dt>frame_id</dt><dd id="frameId">—</dd></div>
-            <div><dt>原屏 / 图片</dt><dd id="dimensions">—</dd></div>
-            <div><dt>实际坐标</dt><dd id="actual">—</dd></div>
-            <div><dt>截图区域</dt><dd id="bounds">—</dd></div>
-            <div><dt>图像大小</dt><dd id="imageSize">—</dd></div>
-          </dl>
-        </section>
       </section>
-      <aside>
-        <section class="panel command" id="aiPanel" hidden>
-          <div class="toolbar"><h2><span class="braces">{ }</span>AI 命令</h2><span class="spacer"></span><button class="plain" id="example" aria-haspopup="dialog" aria-controls="examples">示例与参数</button></div>
-          <label for="command">JSON 动作或按键数组</label>
-          <textarea id="command" rows="3" autocomplete="off" spellcheck="false" placeholder='{"type":"click","x":800,"y":600}' maxlength="16384" aria-describedby="validation"></textarea>
-          <div class="row"><output id="validation" for="command" aria-live="polite">可批量发送 2–8 个数字或运算键</output><button class="primary" id="executeCommand" disabled>执行命令</button></div>
-        </section>
-        <section class="panel actions">
-          <div class="toolbar"><h2><svg><use href="#pointer"/></svg>操作面板</h2><div class="spacer"></div>
-            <label class="toggle"><input type="checkbox" id="autoRefresh" checked>动作后截图</label>
+      <aside class="panel" id="inspector" aria-label="当前窗口结构">
+        <div class="inspectTabs">
+          <button id="treeTab" aria-pressed="true"><svg><use href="#tree"/></svg>控件树</button>
+          <button id="infoTab" aria-pressed="false"><svg><use href="#info"/></svg>业务信息</button>
+          <output id="treeState" class="spacer">未观察</output>
+        </div>
+        <div id="windowTitle">当前窗口</div>
+        <div class="inspectTools">
+          <div class="treeFilter">
+            <svg><use href="#search"/></svg>
+            <input id="treeSearch" type="search" aria-label="搜索控件或内容" placeholder="搜索名称、文本、类型或 ID" autocomplete="off" spellcheck="false">
           </div>
-          <div class="settings">
-            <label>等待界面更新<input id="waitMs" type="number" value="150" min="0" max="1000" required>毫秒</label>
-            <span id="autoNote">按需回图</span>
-          </div>
-          <div id="feedback" role="status"></div>
+          <select id="treeFilter" aria-label="控件筛选">
+            <option value="all">全部控件</option><option value="action">可操作</option><option value="focused">已聚焦</option>
+          </select>
+          <select id="infoFilter" aria-label="业务信息筛选" hidden>
+            <option value="all">全部内容</option><option value="article">正文</option><option value="text">文字</option><option value="heading">标题</option><option value="price">价格</option><option value="link">链接</option><option value="image">图片</option>
+          </select>
+        </div>
+        <div id="inspectorEmpty"><svg><use href="#tree"/></svg><strong>等待获取画面</strong><p>获取截图时同步读取当前窗口的可见控件</p></div>
+        <ol id="treeList" aria-label="可见控件树" hidden></ol>
+        <ol id="infoList" aria-label="可见业务信息" hidden></ol>
+        <section id="nodeDetail" aria-label="控件详情" hidden></section>
+        <div class="inspectFooter"><output id="treeCount">0 个控件</output><span id="treeHint">Windows UI Automation</span></div>
+      </aside>
+      <aside id="manualPanel" class="panel actions" aria-label="人工操作" hidden>
+        <div class="toolbar"><h2><svg><use href="#pointer"/></svg>人工操作</h2><span class="muted">点选坐标后执行</span></div>
           <nav aria-label="动作类型">
             <button data-tab="mouse" aria-pressed="true">鼠标</button>
             <button data-tab="keyboard" aria-pressed="false">键盘</button>
             <button data-tab="typing" aria-pressed="false">文字</button>
-            <button data-tab="apps" aria-pressed="false">应用</button>
           </nav>
           <div class="tab" id="mouse">
             <div class="coords">
@@ -165,9 +169,22 @@
             <div class="buttons">
               <button class="accent" data-click="left">单击</button><button data-click="double">双击</button><button data-click="right">右击</button>
             </div>
+            <div class="row manualMove">
+              <button id="hoverPoint">移动并悬停</button>
+              <button id="dragPoint">拖拽到终点</button>
+            </div>
+            <div class="coords">
+              <label>终点 X<input id="toX" type="number" min="0" placeholder="终点横坐标"></label>
+              <label>终点 Y<input id="toY" type="number" min="0" placeholder="终点纵坐标"></label>
+            </div>
             <div class="buttons scroll">
-              <label>滚动格数<input id="steps" type="number" value="3" min="1" max="20"></label>
+              <label>滚动格数<input id="steps" required type="number" value="3" min="1" max="20"></label>
               <button data-scroll="1">↑ 上滚</button><button data-scroll="-1">↓ 下滚</button>
+            </div>
+            <div class="buttons horizontal">
+              <label for="steps">水平滚动</label>
+              <button data-scroll="-1" data-axis="horizontal">← 左滚</button>
+              <button data-scroll="1" data-axis="horizontal">→ 右滚</button>
             </div>
           </div>
           <div class="tab" id="keyboard" hidden>
@@ -183,18 +200,76 @@
             <button id="sendText" class="accent wide">发送文字</button>
             <p>操作日志不保存输入内容。</p>
           </div>
-          <div class="tab" id="apps" hidden>
-            <label>允许启动的应用</label>
-            <button data-app="calculator" class="wide">启动计算器<svg><use href="#arrow"/></svg></button>
-            <button data-app="notepad" class="wide">启动记事本<svg><use href="#arrow"/></svg></button>
-          </div>
-        </section>
-        <section id="activity" class="panel">
-          <div class="toolbar"><h2><svg><use href="#history"/></svg>操作日志</h2><span class="spacer"></span><button id="refreshLog" class="plain">刷新日志</button></div>
-          <ol id="logs" aria-label="最近操作"></ol>
-        </section>
       </aside>
     </div>
+    <div class="execution">
+      <section class="panel command" id="aiPanel">
+        <div class="toolbar">
+          <h2><label for="command"><span class="braces">{ }</span> 通用命令</label></h2>
+          <span class="spacer"></span>
+          <button class="plain" id="example" aria-haspopup="dialog" aria-controls="examples">示例与参数</button>
+        </div>
+        <textarea id="command" rows="3" autocomplete="off" spellcheck="false" placeholder='{"type":"click","x":800,"y":600}' maxlength="16384" aria-describedby="validation"></textarea>
+        <div class="row"><output id="validation" for="command" aria-live="polite">可填入单个动作或最多 8 步的数组</output><button class="primary" id="executeCommand" disabled>执行命令<svg><use href="#arrow"/></svg></button></div>
+      </section>
+        <section id="receipt" class="panel" aria-label="操作回执" aria-live="polite">
+          <div class="row receiptHead"><h2><svg><use href="#history"/></svg>操作回执</h2>
+            <span id="sentStatus">发送 —</span><span id="capturedStatus">画面 —</span><span id="goalStatus">目标未核实</span>
+          </div>
+          <div class="summary"><strong id="outcome">等待操作</strong><span id="timing">耗时 —</span><span id="bytes">传输 —</span>
+            <button id="showLookup" aria-expanded="false" aria-controls="lookup" class="plain">查询动作状态</button>
+          </div>
+          <div id="lookup" hidden>
+            <form class="row" id="lookupForm">
+              <label for="lookupId">action_id</label>
+              <input id="lookupId" type="text" spellcheck="false" autocomplete="off" maxlength="36" required placeholder="输入动作 UUID">
+              <button class="accent" id="lookupAction" type="submit">查询回执</button>
+              <button id="verifyFrame" type="button">截图核对</button>
+            </form>
+            <output id="lookupStatus" for="lookupId"></output>
+          </div>
+          <div id="feedback" role="status"></div>
+          <dl>
+            <div><dt>action_id</dt><dd id="actionId">—</dd></div>
+            <div><dt>frame_id</dt><dd id="frameId">—</dd></div>
+            <div><dt>原屏 / 图片</dt><dd id="dimensions">—</dd></div>
+            <div><dt>实际坐标</dt><dd id="actual">—</dd></div>
+            <div><dt>截图区域</dt><dd id="bounds">—</dd></div>
+            <div><dt>图像大小</dt><dd id="imageSize">—</dd></div>
+          </dl>
+        </section>
+    </div>
+    <dialog id="activity" class="utility" aria-labelledby="logTitle">
+      <div class="toolbar">
+        <h2 id="logTitle"><svg><use href="#history"/></svg>操作日志</h2><span class="spacer"></span>
+        <button id="refreshLog" class="plain">刷新日志</button>
+        <button class="danger" data-stop>停止控制</button><button data-close>关闭日志</button>
+      </div>
+      <ol id="logs" aria-label="最近操作"></ol>
+    </dialog>
+    <dialog id="settings" class="utility" aria-labelledby="settingsTitle">
+      <div class="toolbar"><h2 id="settingsTitle"><svg><use href="#sliders"/></svg>执行设置</h2><span class="spacer"></span>
+        <button class="danger" data-stop>停止控制</button><button data-close>关闭设置</button>
+      </div>
+      <div class="settings">
+        <label class="toggle"><input type="checkbox" id="autoRefresh" checked>动作后截图</label><span id="autoNote">按需回图</span>
+        <label>等待界面更新<input id="waitMs" type="number" value="150" min="0" max="1000" required>毫秒</label>
+      </div>
+      <p>每次动作默认回传一张新图及控件树。关闭后需手动获取新画面。</p>
+    </dialog>
+    <dialog id="windowsDialog" class="utility" aria-labelledby="windowsTitle">
+      <div class="toolbar"><h2 id="windowsTitle"><svg><use href="#windows"/></svg>窗口列表</h2><span class="spacer"></span>
+        <button class="danger" data-stop>停止控制</button><button data-close>关闭列表</button>
+      </div>
+      <p id="windowHint" role="status">点击目标窗口填入切换命令，再执行。</p>
+      <ul id="windowList" aria-label="可切换窗口"></ul>
+    </dialog>
+    <dialog id="clipboardDialog" class="utility" aria-labelledby="clipboardTitle">
+      <div class="toolbar"><h2 id="clipboardTitle">本次复制</h2><span class="spacer"></span>
+        <button class="danger" data-stop>停止控制</button><button data-close>关闭内容</button>
+      </div>
+      <pre id="clipboardText" role="status"></pre>
+    </dialog>
     <dialog id="examples" aria-labelledby="exampleTitle">
       <div class="toolbar">
         <h2 id="exampleTitle"><span class="braces">{ }</span>命令示例与参数</h2>
@@ -204,7 +279,7 @@
       </div>
       <output id="copyStatus" aria-live="polite"></output>
       <div id="exampleList"></div>
-      <p>其他动作可用 <code>scroll</code>（含 x、y 和 steps，向上为正，绝对值 1–20）或 <code>launch</code>（app 为 calculator 或 notepad）。</p>
+      <p>可选 <code>expect</code> 用 <code>text</code> 或 <code>window</code> 指定执行后应出现的可见文字或窗口标题。只核对显式条件。</p>
     </dialog>
     <dialog id="hd" aria-labelledby="hdTitle">
       <div class="toolbar">

@@ -149,6 +149,8 @@ def test_pending_receipt_then_one_delivery_even_with_lost_response(owner, monkey
         pending.result(timeout=3).raise_for_status()
     data = client.get(receipt(command)).raise_for_status().json()
     assert data["status"] == "sent" and data["physical"] == [-75, 200]
+    assert data["sent"] is True and data["captured"] is True
+    assert data["goal"] == "unverified"
     assert data["frame_id"] == client.get("/api/status").json()["frame_id"]
     assert data["frame_id"] != frame["frame_id"]
     assert desktop.events == [("click", -75, 200, "left", 1)]
@@ -166,6 +168,8 @@ def test_partial_send_stays_unknown_on_lookup(owner, monkeypatch):
     client.post("/api/execute", json=command).raise_for_status()
     response = client.get(receipt(command)).raise_for_status()
     assert response.json()["status"] == "unknown"
+    assert response.json()["sent"] is None
+    assert response.json()["goal"] == "unverified"
     assert "private" not in response.text
     assert client.post("/api/execute", json=command).status_code == 409
     assert desktop.events == ["partial"]

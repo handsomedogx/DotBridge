@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.adapters.windows import KEYS
 
@@ -26,9 +26,8 @@ class Snapshot(Body):
     region: Region | None = None
 
 
-class BaseAction(Body):
+class ActionReference(Body):
     action_id: str
-    frame_id: str = Field(min_length=1, max_length=64)
 
     @field_validator("action_id")
     @classmethod
@@ -36,7 +35,28 @@ class BaseAction(Body):
         return str(UUID(value))
 
 
-class Point(Body):
+class BaseAction(ActionReference):
+    frame_id: str = Field(min_length=1, max_length=64)
+
+
+class Expect(Body):
+    text: str | None = Field(default=None, min_length=1, max_length=256, repr=False)
+    window: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
+
+    @model_validator(mode="after")
+    def not_empty(self):
+        if not (self.text or self.window) or any(
+            s is not None and not s.strip() for s in (self.text, self.window)
+        ):
+            raise ValueError("empty expectation")
+        return self
+
+
+class Command(Body):
+    expect: Expect | None = None
+
+
+class Point(Command):
     x: int
     y: int
 
@@ -50,6 +70,7 @@ class Click(Point):
 class Scroll(Point):
     type: Literal["scroll"]
     steps: int = Field(ge=-20, le=20)
+    axis: Literal["vertical", "horizontal"] = "vertical"
 
     @field_validator("steps")
     @classmethod
@@ -59,7 +80,19 @@ class Scroll(Point):
         return value
 
 
-class Key(Body):
+class Move(Point):
+    type: Literal["move"]
+
+
+class Drag(Point):
+    type: Literal["drag"]
+    to_x: int
+    to_y: int
+    duration_ms: int = Field(default=300, ge=50, le=1000)
+    button: Literal["left", "right"] = "left"
+
+
+class Key(Command):
     type: Literal["key"]
     keys: list[str] = Field(min_length=1, max_length=4, repr=False)
 
@@ -77,7 +110,7 @@ class Key(Body):
         return keys
 
 
-class Text(Body):
+class Text(Command):
     type: Literal["text"]
     text: str = Field(min_length=1, max_length=2000, repr=False)
 
@@ -89,12 +122,39 @@ class Text(Body):
         return value
 
 
-class Launch(Body):
-    type: Literal["launch"]
-    app: Literal["calculator", "notepad"]
+class Element(Command):
+    type: Literal["element"]
+    element_id: str = Field(min_length=1, max_length=64)
+    action: Literal[
+        "focus",
+        "invoke",
+        "toggle",
+        "select",
+        "expand",
+        "collapse",
+        "click",
+        "set_value",
+    ]
+    value: str | None = Field(default=None, max_length=2000, repr=False)
+
+    @model_validator(mode="after")
+    def value_matches_action(self):
+        if (self.action == "set_value") != (self.value is not None):
+            raise ValueError("value must match action")
+        if self.value is not None:
+            Text.printable(self.value)
+        return self
 
 
-Step = Annotated[Click | Scroll | Key | Text | Launch, Field(discriminator="type")]
+class Window(Command):
+    type: Literal["window"]
+    window_id: str = Field(min_length=1, max_length=64)
+
+
+Step = Annotated[
+    Click | Scroll | Key | Text | Move | Drag | Window | Element,
+    Field(discriminator="type"),
+]
 
 
 class Execution(BaseAction):
@@ -105,21 +165,8 @@ class Execution(BaseAction):
     @field_validator("actions")
     @classmethod
     def safe_batch(cls, steps):
-        if len(steps) > 1:
-            allowed = set("0123456789") | {
-                "add",
-                "subtract",
-                "multiply",
-                "divide",
-                "decimal",
-            }
-            if any(
-                not isinstance(step, Key)
-                or len(step.keys) != 1
-                or step.keys[0] not in allowed
-                for step in steps
-            ):
-                raise ValueError("unsupported batch")
+        if len(steps) > 1 and any(isinstance(step, Window) for step in steps):
+            raise ValueError("window switch must stand alone")
         return steps
 
 
@@ -140,11 +187,7 @@ class TextAction(BaseAction, Text):
     pass
 
 
-class LaunchAction(BaseAction, Launch):
-    pass
-
-
 Action = Annotated[
-    ClickAction | ScrollAction | KeyAction | TextAction | LaunchAction,
+    ClickAction | ScrollAction | KeyAction | TextAction,
     Field(discriminator="type"),
 ]

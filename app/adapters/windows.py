@@ -4,24 +4,26 @@ import ctypes as ct
 import os
 import platform
 import string
-import subprocess
+import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from ctypes import wintypes as wt
-from dataclasses import dataclass
-from pathlib import Path
 from typing import NamedTuple
 
 from mss import MSS
 from PIL import Image
 
-_APPS = {"calculator": "calc.exe", "notepad": "notepad.exe"}
-_PACKAGES = {
-    "calculator": "microsoft.windowscalculator_8wekyb3d8bbwe",
-    "notepad": "microsoft.windowsnotepad_8wekyb3d8bbwe",
-}
+from app.adapters.automation import Automation
+
 _ENUM_PROC = getattr(ct, "WINFUNCTYPE", ct.CFUNCTYPE)(wt.BOOL, wt.HWND, wt.LPARAM)
 _BUTTONS = {"left": (0x02, 0x04), "right": (0x08, 0x10), "middle": (0x20, 0x40)}
-_WHEEL, _WHEEL_DELTA = 0x0800, 120
+_WHEELS = {"vertical": 0x0800, "horizontal": 0x1000}
+_WHEEL_DELTA = 120
+_CF_UNICODETEXT = 13
+_MAX_CLIPBOARD_UNITS = 65536
+_WS_EX_TOOLWINDOW = 0x80
+_WS_EX_APPWINDOW = 0x40000
+_WS_EX_NOACTIVATE = 0x08000000
 _EXTENDED, _KEYUP, _UNICODE = 1, 2, 4
 _EXTENDED_KEYS = {
     "insert",
@@ -35,6 +37,12 @@ _EXTENDED_KEYS = {
     "right",
     "down",
     "divide",
+    "numlock",
+    "printscreen",
+    "browser_back",
+    "browser_forward",
+    "browser_refresh",
+    "browser_stop",
 }
 KEYS = {
     **{c: ord(c.upper()) for c in string.ascii_lowercase + string.digits},
@@ -45,6 +53,8 @@ KEYS = {
     "shift": 0x10,
     "ctrl": 0x11,
     "alt": 0x12,
+    "pause": 0x13,
+    "capslock": 0x14,
     "esc": 0x1B,
     "space": 0x20,
     "pageup": 0x21,
@@ -55,6 +65,7 @@ KEYS = {
     "up": 0x26,
     "right": 0x27,
     "down": 0x28,
+    "printscreen": 0x2C,
     "insert": 0x2D,
     "delete": 0x2E,
     "multiply": 0x6A,
@@ -62,6 +73,25 @@ KEYS = {
     "subtract": 0x6D,
     "decimal": 0x6E,
     "divide": 0x6F,
+    "numlock": 0x90,
+    "scrolllock": 0x91,
+    "browser_back": 0xA6,
+    "browser_forward": 0xA7,
+    "browser_refresh": 0xA8,
+    "browser_stop": 0xA9,
+    # OEM virtual keys refer to positions on a US keyboard. Use type_text
+    # instead when an exact character is needed on any installed layout.
+    "semicolon": 0xBA,
+    "equal": 0xBB,
+    "comma": 0xBC,
+    "minus": 0xBD,
+    "period": 0xBE,
+    "slash": 0xBF,
+    "backtick": 0xC0,
+    "bracketleft": 0xDB,
+    "backslash": 0xDC,
+    "bracketright": 0xDD,
+    "quote": 0xDE,
 }
 
 
@@ -72,24 +102,6 @@ class WindowFocus(NamedTuple):
     pid: int
     child: int
     rect: tuple[int, int, int, int]
-
-
-class _Target(NamedTuple):
-    hwnd: int
-    owner_pid: int
-    app_pid: int
-
-
-@dataclass(slots=True, repr=False)
-class LaunchTicket:
-    """Private per-launch evidence. Handles and PIDs never go to the browser."""
-
-    app: str
-    launcher_pid: int
-    previous: frozenset[int]
-    foreground: int | None
-    target: _Target | None = None
-    activation_requested: bool = False
 
 
 class _GUIThreadInfo(ct.Structure):
@@ -153,7 +165,7 @@ def _rect(monitor: dict) -> dict:
     }
 
 
-class WindowsAdapter:
+class WindowsAdapter(Automation):
     def __init__(self) -> None:
         if os.name != "nt":
             raise OSError("DotBridge requires an interactive Windows desktop")
@@ -171,13 +183,20 @@ class WindowsAdapter:
         user.GetGUIThreadInfo.argtypes = [wt.DWORD, ct.POINTER(_GUIThreadInfo)]
         user.GetWindowRect.argtypes = [wt.HWND, wt.LPRECT]
         user.EnumWindows.argtypes = [_ENUM_PROC, wt.LPARAM]
-        user.EnumChildWindows.argtypes = [wt.HWND, _ENUM_PROC, wt.LPARAM]
+        user.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+        user.GetAncestor.restype = wt.HWND
+        user.GetShellWindow.argtypes = []
+        user.GetShellWindow.restype = wt.HWND
+        user.GetWindowLongW.argtypes = [wt.HWND, wt.INT]
+        user.GetWindowLongW.restype = wt.LONG
+        user.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, wt.INT]
         user.GetWindow.argtypes = [wt.HWND, wt.UINT]
         user.GetWindow.restype = wt.HWND
         user.IsWindowVisible.argtypes = [wt.HWND]
         user.IsWindowEnabled.argtypes = [wt.HWND]
         user.IsIconic.argtypes = [wt.HWND]
         user.IsHungAppWindow.argtypes = [wt.HWND]
+        user.ShowWindowAsync.argtypes = [wt.HWND, wt.INT]
         user.SetForegroundWindow.argtypes = [wt.HWND]
         user.SendInput.argtypes = [wt.UINT, ct.POINTER(_Input), wt.INT]
         user.SendInput.restype = wt.UINT
@@ -191,23 +210,19 @@ class WindowsAdapter:
 
         self._dwm_attribute = ct.WinDLL("dwmapi").DwmGetWindowAttribute
         self._dwm_attribute.argtypes = [wt.HWND, wt.DWORD, wt.LPVOID, wt.DWORD]
+        user.GetClipboardSequenceNumber.argtypes = []
+        user.GetClipboardSequenceNumber.restype = wt.DWORD
+        user.OpenClipboard.argtypes = [wt.HWND]
+        user.CloseClipboard.argtypes = []
+        user.IsClipboardFormatAvailable.argtypes = [wt.UINT]
+        user.GetClipboardData.argtypes = [wt.UINT]
+        user.GetClipboardData.restype = wt.HANDLE
         self._kernel = kernel = ct.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
-        kernel.OpenProcess.restype = wt.HANDLE
-        kernel.CloseHandle.argtypes = [wt.HANDLE]
-        kernel.GetPackageFamilyName.argtypes = [wt.HANDLE, wt.LPDWORD, wt.LPWSTR]
-        kernel.QueryFullProcessImageNameW.argtypes = [
-            wt.HANDLE,
-            wt.DWORD,
-            wt.LPWSTR,
-            wt.LPDWORD,
-        ]
-        get_system_dir = kernel.GetSystemDirectoryW
-        get_system_dir.argtypes = [wt.LPWSTR, wt.UINT]
-        path = ct.create_unicode_buffer(32768)
-        if not 0 < get_system_dir(path, len(path)) < len(path):
-            raise OSError("Windows system directory unavailable")
-        self._system = Path(path.value)
+        kernel.GlobalSize.argtypes = [wt.HGLOBAL]
+        kernel.GlobalSize.restype = ct.c_size_t
+        kernel.GlobalLock.argtypes = [wt.HGLOBAL]
+        kernel.GlobalLock.restype = wt.LPVOID
+        kernel.GlobalUnlock.argtypes = [wt.HGLOBAL]
 
     @contextmanager
     def _physical_pixels(self):
@@ -243,7 +258,6 @@ class WindowsAdapter:
             "os": f"Windows {platform.release()}",
             "screen": _rect(screen),
             "monitors": monitors,
-            "apps": list(_APPS),
         }
 
     def capture(self, region: dict) -> Image.Image:
@@ -286,13 +300,16 @@ class WindowsAdapter:
         except OSError:
             return None
 
-    def _position(self, x: int, y: int) -> None:
+    def _validate_point(self, x: int, y: int) -> None:
         # A virtual desktop can contain gaps. MONITOR_DEFAULTTONULL rejects them.
         if not all(type(v) is int and -(2**31) <= v < 2**31 for v in (x, y)):
             raise ValueError("Invalid Windows coordinates")
+        if not self._user.MonitorFromPoint(wt.POINT(x, y), 0):
+            raise ValueError("Point outside active displays")
+
+    def _position(self, x: int, y: int) -> None:
         with self._physical_pixels():
-            if not self._user.MonitorFromPoint(wt.POINT(x, y), 0):
-                raise ValueError("Point outside active displays")
+            self._validate_point(x, y)
             # Direct physical positioning avoids normalized absolute mouse rounding.
             if not self._user.SetPhysicalCursorPos(x, y):
                 raise ct.WinError(ct.get_last_error())
@@ -331,11 +348,59 @@ class WindowsAdapter:
         self._position(x, y)
         self._send(events)
 
-    def scroll(self, x: int, y: int, steps: int) -> None:
-        if not 1 <= abs(steps) <= 20:
-            raise ValueError("Invalid wheel count")
+    def move(self, x: int, y: int) -> None:
+        """Hover by positioning without injecting any button event."""
         self._position(x, y)
-        self._send([_mouse(_WHEEL, steps * _WHEEL_DELTA)])
+
+    def drag(
+        self,
+        x: int,
+        y: int,
+        to_x: int,
+        to_y: int,
+        duration_ms: int,
+        button: str,
+        *,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> None:
+        if (
+            button not in ("left", "right")
+            or type(duration_ms) is not int
+            or not 50 <= duration_ms <= 1000
+        ):
+            raise ValueError("Invalid drag button or duration")
+        count = max(4, round(duration_ms / 16))
+        with self._physical_pixels():
+            self._validate_point(x, y)
+            self._validate_point(to_x, to_y)
+            points = [
+                (x + round((to_x - x) * i / count), y + round((to_y - y) * i / count))
+                for i in range(1, count + 1)
+            ]
+            # Do not press the button before checking every planned sample.
+            for point in points:
+                self._validate_point(*point)
+        if cancelled and cancelled():
+            raise InterruptedError("Drag stopped")
+        self._position(x, y)
+        down, up = _BUTTONS[button]
+        self._send([_mouse(down)])
+        try:
+            start = time.monotonic()
+            for i, point in enumerate(points, 1):
+                target = start + i * duration_ms / (1000 * count)
+                time.sleep(max(0, target - time.monotonic()))
+                if cancelled and cancelled():
+                    raise InterruptedError("Drag stopped")
+                self._position(*point)
+        finally:
+            self._send([_mouse(up)])
+
+    def scroll(self, x: int, y: int, steps: int, axis: str = "vertical") -> None:
+        if type(steps) is not int or not 1 <= abs(steps) <= 20 or axis not in _WHEELS:
+            raise ValueError("Invalid wheel count or axis")
+        self._position(x, y)
+        self._send([_mouse(_WHEELS[axis], steps * _WHEEL_DELTA)])
 
     def key(self, keys: list[str]) -> None:
         if not keys or any(k not in KEYS for k in keys) or len(set(keys)) != len(keys):
@@ -359,126 +424,141 @@ class WindowsAdapter:
             ]
         )
 
-    def _windows(self, parent: int | None = None) -> set[int]:
-        windows = set()
-
-        @_ENUM_PROC
-        def collect(hwnd, _):
-            windows.add(hwnd)
-            return True
-
-        if parent is not None:
-            self._user.EnumChildWindows(parent, collect, 0)
-        elif not self._user.EnumWindows(collect, 0):
-            raise OSError("Cannot enumerate application windows")
-        return windows
-
     def _window_pid(self, hwnd: int) -> int:
         pid = wt.DWORD()
         self._user.GetWindowThreadProcessId(hwnd, ct.byref(pid))
         return pid.value
 
-    def _process_app(self, pid: int) -> str | None:
-        """Recognize Store packages and exact system executables, never titles."""
-        kernel = self._kernel
-        process = kernel.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
-        if not process:
-            return None
-        try:
-            buf = ct.create_unicode_buffer(1024)
-            size = wt.DWORD(len(buf))
-            if not kernel.GetPackageFamilyName(process, ct.byref(size), buf):
-                return next(
-                    (
-                        app
-                        for app, family in _PACKAGES.items()
-                        if family == buf.value.lower()
-                    ),
-                    None,
-                )
-            size.value = len(buf)
-            if kernel.QueryFullProcessImageNameW(process, 0, buf, ct.byref(size)):
-                path = Path(buf.value)
-                if path == self._system / "ApplicationFrameHost.exe":
-                    return "host"
-                for app, filename in _APPS.items():
-                    if path == self._system / filename:
-                        return app
-            return None
-        finally:
-            kernel.CloseHandle(process)
-
-    def _launch_target(self, hwnd: int, app: str) -> _Target | None:
+    def _window(self, hwnd: int, expected_pid: int | None = None) -> dict | None:
+        """Inspect one switchable top-level window in the current desktop."""
         user = self._user
+        pid = self._window_pid(hwnd)
+        if not pid or expected_pid is not None and pid != expected_pid:
+            return None
+        style = user.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
         cloaked = wt.DWORD()
+        rect = wt.RECT()
         if (
-            not user.IsWindowVisible(hwnd)
+            hwnd == user.GetShellWindow()
+            or user.GetAncestor(hwnd, 2) != hwnd  # GA_ROOT
+            or not user.IsWindowVisible(hwnd)
             or not user.IsWindowEnabled(hwnd)
-            or user.IsIconic(hwnd)
-            or user.GetWindow(hwnd, 4)  # GW_OWNER: ignore dialogs and owned popups
+            or style & (_WS_EX_TOOLWINDOW | _WS_EX_NOACTIVATE)
+            or (user.GetWindow(hwnd, 4) and not style & _WS_EX_APPWINDOW)
             or user.IsHungAppWindow(hwnd)
             or self._dwm_attribute(hwnd, 14, ct.byref(cloaked), ct.sizeof(cloaked))
-            or cloaked.value  # DWMWA_CLOAKED includes windows on another desktop
+            or cloaked.value  # DWMWA_CLOAKED includes other virtual desktops.
+            or not user.GetWindowRect(hwnd, ct.byref(rect))
+            or rect.right <= rect.left
+            or rect.bottom <= rect.top
         ):
             return None
-        pid = self._window_pid(hwnd)
-        owner = self._process_app(pid)
-        if owner == app:
-            return _Target(hwnd, pid, pid)
-        if owner == "host":
-            # UWP Calculator is hosted in a generic frame. Only a visible child
-            # belonging to the expected package identifies the application.
-            children = {
-                self._window_pid(child)
-                for child in self._windows(hwnd)
-                if user.IsWindowVisible(child)
-            }
-            for child in children - {pid, 0}:
-                if self._process_app(child) == app:
-                    return _Target(hwnd, pid, child)
-        return None
+        title = ct.create_unicode_buffer(513)
+        if not user.GetWindowTextW(hwnd, title, len(title)):
+            return None
+        # A caption may have been truncated between UTF-16 surrogate halves.
+        name = title.value.strip().encode("utf-8", "replace").decode("utf-8")
+        if not name or self._window_pid(hwnd) != pid:
+            return None
+        return {
+            "hwnd": hwnd,
+            "pid": pid,
+            "title": name,
+            "rect": {
+                "x": rect.left,
+                "y": rect.top,
+                "width": rect.right - rect.left,
+                "height": rect.bottom - rect.top,
+            },
+            "active": user.GetForegroundWindow() == hwnd,
+            "minimized": bool(user.IsIconic(hwnd)),
+        }
 
-    def launch(self, app: str) -> LaunchTicket:
-        if app not in _APPS:
-            raise ValueError("Application not allowed")
-        previous = frozenset(self._windows())
-        foreground = self._user.GetForegroundWindow()
-        process = subprocess.Popen(
-            [str(self._system / _APPS[app])], cwd=self._system, shell=False
-        )
-        return LaunchTicket(app, process.pid, previous, foreground)
+    def windows(self) -> list[dict]:
+        """Only called on explicit window-list requests. Preserve Windows Z order."""
+        handles = []
 
-    def launch_ready(self, ticket: LaunchTicket, *, activate: bool = False) -> bool:
-        """Non-blocking probe. Never substitute an older instance or steal focus."""
-        if ticket.target:
-            target = ticket.target
-            if self._launch_target(target.hwnd, ticket.app) != target:
-                return False
-        else:
-            candidates = [
-                match
-                for hwnd in self._windows() - ticket.previous
-                if (match := self._launch_target(hwnd, ticket.app)) is not None
-            ]
-            own = [m for m in candidates if m.app_pid == ticket.launcher_pid]
-            matches = own or candidates  # calc.exe may have already exited
-            if len(matches) != 1:
-                return False
-            target = matches[0]
+        @_ENUM_PROC
+        def collect(hwnd, _):
+            handles.append(hwnd)
+            return True
 
-        current = self._user.GetForegroundWindow()
+        with self._physical_pixels():
+            if not self._user.EnumWindows(collect, 0):
+                raise OSError("Cannot enumerate windows")
+            return [w for hwnd in handles if (w := self._window(hwnd)) is not None]
+
+    def switch_window(self, window: dict) -> None:
+        """Revalidate the server-side identity and confirm focus after activation."""
+        hwnd, pid = window.get("hwnd"), window.get("pid")
         if (
-            activate
-            and not ticket.activation_requested
-            and not ticket.target
-            and current != target.hwnd
-            and current in (None, ticket.foreground)
+            type(hwnd) is not int
+            or not 0 < hwnd <= ct.c_size_t(-1).value
+            or type(pid) is not int
+            or not 0 < pid <= 0xFFFFFFFF
         ):
-            ticket.activation_requested = True
-            # Windows may deny activation. Only the subsequent focus check counts.
-            self._user.SetForegroundWindow(target.hwnd)
-        focus = self.focus()
-        if not focus or (focus.hwnd, focus.pid) != (target.hwnd, target.owner_pid):
-            return False
-        ticket.target = target
-        return True
+            raise ValueError("Invalid window identity")
+        with self._physical_pixels():
+            target = self._window(hwnd, pid)
+            if target is None:
+                raise ValueError("Window unavailable")
+            user = self._user
+            if target["minimized"] and not user.ShowWindowAsync(hwnd, 9):  # SW_RESTORE
+                raise OSError("Cannot restore window")
+            if not target["active"] or target["minimized"]:
+                user.SetForegroundWindow(hwnd)
+            deadline = time.monotonic() + 0.5
+            while True:
+                if self._window_pid(hwnd) != pid:
+                    raise OSError("Window changed during activation")
+                if user.GetForegroundWindow() == hwnd and not user.IsIconic(hwnd):
+                    current = self._window(hwnd, pid)
+                    if current and current["active"] and not current["minimized"]:
+                        return
+                if time.monotonic() >= deadline:
+                    raise OSError("Windows did not grant foreground activation")
+                time.sleep(0.02)
+
+    def clipboard_sequence(self) -> int:
+        """Version only. This does not open or inspect clipboard contents."""
+        return self._user.GetClipboardSequenceNumber()
+
+    def read_clipboard(self, sequence: int) -> str:
+        """Read Unicode text once, only for the approved explicit copy version."""
+        if type(sequence) is not int or not 0 < sequence <= 0xFFFFFFFF:
+            raise ValueError("Invalid clipboard version")
+        user, kernel = self._user, self._kernel
+        if not user.OpenClipboard(None):
+            raise OSError("Clipboard is busy")
+        try:
+            if self.clipboard_sequence() != sequence:
+                raise ValueError("Clipboard changed")
+            if not user.IsClipboardFormatAvailable(_CF_UNICODETEXT):
+                raise ValueError("Clipboard has no Unicode text")
+            handle = user.GetClipboardData(_CF_UNICODETEXT)
+            if not handle or self.clipboard_sequence() != sequence:
+                raise ValueError("Clipboard text unavailable")
+            size = min(kernel.GlobalSize(handle), 2 * (_MAX_CLIPBOARD_UNITS + 1))
+            if size < 2:
+                raise ValueError("Invalid clipboard text size")
+            address = kernel.GlobalLock(handle)
+            if not address:
+                raise OSError("Cannot lock clipboard data")
+            try:
+                raw = ct.string_at(address, size)
+            finally:
+                kernel.GlobalUnlock(handle)
+            # CF_UNICODETEXT is a bounded UTF-16LE buffer, often with padding.
+            # Only consider a terminator aligned to a full UTF-16 code unit.
+            end = next(
+                (i for i in range(0, len(raw) - 1, 2) if raw[i : i + 2] == b"\x00\x00"),
+                None,
+            )
+            if not end or self.clipboard_sequence() != sequence:
+                raise ValueError("Clipboard text missing, changed or too long")
+            try:
+                return raw[:end].decode("utf-16le")
+            except UnicodeDecodeError:
+                raise ValueError("Malformed clipboard text") from None
+        finally:
+            user.CloseClipboard()

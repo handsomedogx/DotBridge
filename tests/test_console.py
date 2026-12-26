@@ -75,6 +75,7 @@ def test_browser_click_at_two_zoom_levels(page, console):
 
     page.get_by_label("访问口令", exact=True).fill(PASSWORD)
     press("登录")
+    press("人工模式")
     press("获取控制权")
     press("获取截图")
     image = page.get_by_role("img", name="当前 Windows 桌面截图")
@@ -132,6 +133,7 @@ def test_busy_log_region_and_fullscreen(page, console):
     page.goto(origin)
     page.get_by_label("访问口令").fill(PASSWORD)
     page.get_by_role("button", name="登录", exact=True).click()
+    page.locator("#manualMode").click()
     page.locator("#acquire").click()
     page.select_option("#area", "region")
     page.select_option("#mode", "raw")

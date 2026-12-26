@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
-from app.api.models import Action, Body, Execution, Login, Snapshot
+from app.api.models import Action, ActionReference, Body, Execution, Login, Snapshot
 from app.core.control import Bridge, Session
 from app.core.execution import perform
 
@@ -79,6 +79,14 @@ def routes(bridge: Bridge):
     def logs(session: Current):
         return {"logs": list(bridge.logs)}
 
+    @router.get("/windows")
+    def windows(session: Current):
+        return bridge.windows(session)
+
+    @router.post("/clipboard")
+    def clipboard(ref: ActionReference, session: Current):
+        return bridge.clipboard(session, ref.action_id)
+
     @router.post("/control/{command}")
     def control(
         command: Literal["acquire", "release", "stop"], session: Current, body: Body
@@ -115,18 +123,25 @@ def routes(bridge: Bridge):
         started = time.perf_counter()
         async with gate:
             session = verify(request)
-            source, point = await run_in_threadpool(
-                bridge.reserve, session, command, command.actions[0]
-            )
+            try:
+                source = await run_in_threadpool(
+                    bridge.reserve, session, command, command.actions[0]
+                )
+            except HTTPException as exc:
+                bridge.log(
+                    command.actions[0].type if len(command.actions) == 1 else "batch",
+                    "error",
+                    elapsed_ms=round((time.perf_counter() - started) * 1000),
+                    reason=exc.detail,
+                )
+                raise
             # Consume the source frame once, even if the browser loses the reply.
             bridge.active = command.action_id
             bridge.frame = None
             saved = session.receipts[command.action_id]
         result = None
         try:
-            result = await perform(
-                bridge, gate, session, command, source, point, request
-            )
+            result = await perform(bridge, gate, session, command, source, request)
             result["elapsed_ms"] = round((time.perf_counter() - started) * 1000)
             return result
         finally:
@@ -148,11 +163,22 @@ def routes(bridge: Bridge):
                             "completed",
                             "physical",
                             "elapsed_ms",
+                            "sent",
+                            "captured",
+                            "goal",
+                            "image_bytes",
                         )
                     }
                 )
                 if result["frame"]:
                     saved["frame_id"] = result["frame"]["frame_id"]
+            bridge.log(
+                command.actions[0].type if len(command.actions) == 1 else "batch",
+                {"sent": "ok", "paused": "paused"}.get(saved["status"], "error"),
+                elapsed_ms=saved["elapsed_ms"],
+                image_bytes=saved["image_bytes"],
+                reason=saved["reason"],
+            )
             if bridge.active == command.action_id:
                 bridge.active = None
 

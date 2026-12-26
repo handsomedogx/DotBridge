@@ -4,7 +4,11 @@
 let observation = null;
 let observationZoom = 1;
 let observeVersion = 0;
+let selecting = false;
+let dragStart = null;
+let consumed = false;
 function clearObservation() {
+  stopSelection();
   observeVersion++;
   if ($('hd').open) $('hd').close();
   observation = null;
@@ -51,12 +55,19 @@ function readHD() {
     }
   });
 }
-$('openHD').onclick = () => {
+function observeBounds(region) {
   if (!mine() || pending) return;
-  fillBounds(frame?.region || deviceScreen);
+  const s = deviceScreen;
+  const x = Math.max(s.x, Math.floor(region.x));
+  const y = Math.max(s.y, Math.floor(region.y));
+  const right = Math.min(s.x + s.width, Math.ceil(region.x + region.width));
+  const bottom = Math.min(s.y + s.height, Math.ceil(region.y + region.height));
+  if (!(right > x && bottom > y)) return feedback('观察区域超出桌面', 'error');
+  fillBounds({x,y,width:right-x,height:bottom-y});
   $('hd').showModal();
   readHD();
-};
+}
+$('openHD').onclick = () => observeBounds(frame?.region || deviceScreen);
 $('hd').oncancel = clearObservation;
 $('closeHD').onclick = clearObservation;
 $('hdStop').onclick = () => { clearObservation(); control('stop'); };
@@ -66,3 +77,79 @@ $('hdFit').onclick = fitHD;
 $('hdScale').onclick = () => displayHD(1);
 $('hdMinus').onclick = () => displayHD(Math.max(.1, observationZoom / 1.5));
 $('hdPlus').onclick = () => displayHD(Math.min(8, observationZoom * 1.5));
+
+// This gesture is local only. Pointer capture lets a drag end outside the image.
+function stopSelection() {
+  if (dragStart && $('screen').hasPointerCapture(dragStart.id)) $('screen').releasePointerCapture(dragStart.id);
+  selecting = false;
+  dragStart = null;
+  $('selection').hidden = true;
+  $('boxZoom').setAttribute('aria-pressed','false');
+  $('picture').classList.remove('selecting');
+}
+$('boxZoom').onclick = () => {
+  if (selecting) {
+    stopSelection();
+    feedback('已退出框选');
+    return;
+  }
+  if (!mine() || !frame || pending) return;
+  selecting = true;
+  $('boxZoom').setAttribute('aria-pressed','true');
+  $('picture').classList.add('selecting');
+  feedback('在预览图中拖动框选高清区域，按 Esc 取消');
+};
+function relativePoint(event) {
+  const rect = $('screen').getBoundingClientRect();
+  return {
+    x: Math.max(0,Math.min(1,(event.clientX - rect.left) / rect.width)),
+    y: Math.max(0,Math.min(1,(event.clientY - rect.top) / rect.height))
+  };
+}
+$('screen').onpointerdown = event => {
+  consumed = false;
+  if (!selecting || event.button !== 0 || dragStart) return;
+  event.preventDefault();
+  consumed = true;
+  dragStart = {...relativePoint(event), id:event.pointerId};
+  $('screen').setPointerCapture(event.pointerId);
+};
+$('screen').onpointermove = event => {
+  if (dragStart?.id !== event.pointerId) return;
+  const end = relativePoint(event), box = $('selection');
+  box.style.left = 100 * Math.min(dragStart.x, end.x) + '%';
+  box.style.top = 100 * Math.min(dragStart.y, end.y) + '%';
+  box.style.width = 100 * Math.abs(end.x - dragStart.x) + '%';
+  box.style.height = 100 * Math.abs(end.y - dragStart.y) + '%';
+  box.hidden = false;
+};
+$('screen').onpointerup = event => {
+  if (dragStart?.id !== event.pointerId || !frame) return;
+  event.preventDefault();
+  const from = dragStart, to = relativePoint(event);
+  const box = $('screen').getBoundingClientRect(), r = frame.region;
+  stopSelection();
+  if (Math.abs(to.x - from.x) * box.width < 3 || Math.abs(to.y - from.y) * box.height < 3) {
+    feedback('未框选有效区域，未发送任何输入');
+    return;
+  }
+  const left = Math.floor(Math.min(from.x, to.x) * r.width);
+  const top = Math.floor(Math.min(from.y, to.y) * r.height);
+  const right = Math.ceil(Math.max(from.x, to.x) * r.width);
+  const bottom = Math.ceil(Math.max(from.y, to.y) * r.height);
+  observeBounds({x:r.x + left, y:r.y + top, width:right-left, height:bottom-top});
+  feedback('已框选只读区域，操作帧保持不变');
+};
+$('screen').onpointercancel = stopSelection;
+$('screen').addEventListener('click', event => {
+  if (selecting || consumed) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && selecting) {
+    stopSelection();
+    feedback('已退出框选');
+  }
+});

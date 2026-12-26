@@ -9,13 +9,16 @@ $('connection').textContent = isRemote ? 'HTTPS 连接' : '本机连接';
 const labels = {
   login: '登录控制台', logout: '退出登录', acquire: '获取控制权', release: '释放控制',
   stop: '停止控制', expired: '控制到期', screen: '获取截图', click: '鼠标点击',
-  scroll: '鼠标滚动', key: '发送按键', text: '发送文字', launch: '启动应用',
-  observe: '高清观察', batch: '批量按键', action: '执行动作'
+  scroll: '鼠标滚动', key: '发送按键', text: '发送文字', move:'移动悬停', drag:'拖拽',
+  observe: '高清观察', batch: '批量操作', action: '执行动作', element:'元素操作',
+  window:'窗口切换', windows:'窗口列表', clipboard:'读取本次复制'
 };
 const messages = {
-  launch_timeout: '应用启动请求已发送，8 秒内未确认新窗口在前台。请检查任务栏并手动截图',
-  launch_focus_lost: '截图时目标窗口已失去焦点，请检查前台窗口',
-  launch_unconfirmed: '无法确认新窗口，请手动截图核对',
+  element_changed:'控件已失效，请重新获取截图', element_unavailable:'控件不可用',
+  window_changed:'目标窗口已变化，请重新选择', unsupported_element_action:'当前控件不支持该操作',
+  stale_window:'窗口已变更，请重新选择', window_unavailable:'窗口不可用',
+  clipboard_unavailable:'没有可读取的复制内容', clipboard_changed:'剪贴板已变化，已取消读取',
+  expectation_failed:'未检测到预期的界面变化', unsupported_action:'控件不支持此动作',
   action_not_found: '当前会话没有此回执，执行结果未知',
   interrupted: '回执处理被中断，执行结果未知',
   in_progress: '已有动作正在执行，请等待回执', stopped: '控制已停止',
@@ -33,7 +36,7 @@ const messages = {
 
 let csrf = '', lease = 'free', leaseEnd = 0, frame = null, frameEnd = 0;
 let zoom = 1, pending = false, revision = 0;
-let direct = false, deviceScreen = null;
+let direct = true, deviceScreen = null;
 const mine = () => lease === 'mine' && remaining(leaseEnd) > 0;
 const valid = () => mine() && frame && remaining(frameEnd) > 0;
 
@@ -55,6 +58,8 @@ async function api(path, body) {
 
 function clearFrame() {
   clearObservation();
+  clearInspector();
+  showChecks();
   $('command').value = '';
   checkCommand();
   for (const id of ['actionId','frameId','dimensions','actual','bounds','imageSize']) $(id).textContent = '—';
@@ -69,7 +74,7 @@ function clearFrame() {
   $('details').textContent = '尚无截图';
   $('details').removeAttribute('title');
   $('expires').textContent = '';
-  $('x').value = $('y').value = '';
+  $('x').value = $('y').value = $('toX').value = $('toY').value = '';
   $('marker').hidden = true;
   $('physical').textContent = '点击截图选点，或输入图片坐标';
   zoom = 1;
@@ -88,9 +93,9 @@ function signOut() {
   $('password').type = 'password';
   $('reveal').textContent = '显示';
   $('reveal').ariaLabel = '显示口令';
-  $('console').hidden = $('logout').hidden = true;
-  $('modes').hidden = true;
-  setMode(false);
+  $('console').hidden = $('logout').hidden = $('tools').hidden = $('modes').hidden = true;
+  for (const dialog of all('dialog[open]')) dialog.close();
+  setMode(true);
   $('welcome').hidden = false;
   $('loginError').textContent = '';
   feedback('');
@@ -115,6 +120,11 @@ function render() {
   $('lookupAction').disabled = pending;
   $('logout').disabled = pending;
   $('openHD').disabled = pending || !mine();
+  $('boxZoom').disabled = pending || !mine() || !frame;
+  $('openWindows').disabled = pending || !mine();
+  $('readClipboard').disabled = pending || !mine();
+  $('elementFill')?.toggleAttribute('disabled', pending || !valid());
+  $('elementHD')?.toggleAttribute('disabled', pending || !mine());
   $('executeCommand').disabled = pending || !valid() || !commandReady;
   $('hdRead').disabled = pending || !mine();
   $('aiMode').disabled = $('manualMode').disabled = pending;
@@ -126,9 +136,14 @@ function render() {
   if (frame) {
     $('expires').textContent = valid() ? '有效 ' + remaining(frameEnd) + ' 秒' : '已失效';
     $('expires').classList.toggle('error', !valid());
+    if (!valid()) {
+      $('treeState').textContent = '旧画面';
+      $('treeState').classList.remove('synced');
+    }
   }
   for (const button of all('.tab button')) {
-    button.disabled = pending || !valid() || (button.closest('#mouse') && !point());
+    button.disabled = pending || !valid() || (button.closest('#mouse') && !point()) ||
+      (button.id === 'dragPoint' && !destination());
   }
   $('larger').disabled = !frame || zoom >= 4;
   $('smaller').disabled = !frame || zoom <= 1;
@@ -147,11 +162,14 @@ function updateLease(control) {
 }
 
 function setMode(enabled) {
+  stopSelection();
   direct = enabled;
   $('aiMode').setAttribute('aria-pressed', String(direct));
   $('manualMode').setAttribute('aria-pressed', String(!direct));
   $('console').classList.toggle('direct', direct);
   $('aiPanel').hidden = !direct;
+  $('manualPanel').hidden = direct;
+  $('inspector').hidden = !direct;
   $('gestureMode').textContent = direct ? '直接操作' : '点选坐标';
   $('screen').alt = direct ? '当前 Windows 桌面截图，可直接单击、右击或滚动' : '当前 Windows 桌面截图，点击选择坐标';
   $('physical').textContent = direct ? '双击请用坐标按钮或 JSON 指令' : '点击截图选点，或输入图片坐标';
@@ -182,7 +200,7 @@ async function status(initial = false) {
     m.width + ' × ' + m.height + ' (' + m.x + ', ' + m.y + ') ' + m.dpi_x + ' DPI').join('\n');
   if (initial) {
     $('welcome').hidden = true;
-    $('console').hidden = $('logout').hidden = $('modes').hidden = false;
+    $('console').hidden = $('logout').hidden = $('modes').hidden = $('tools').hidden = false;
     for (const [id, key] of Object.entries({rx:'x', ry:'y', rw:'width', rh:'height'})) $(id).value = s[key];
     feedback(control.state === 'mine' ? '请先获取截图' : '获取控制权后即可截图');
   }
@@ -203,7 +221,13 @@ async function logs() {
     time.textContent = entry.time;
     result.textContent = entry.outcome === 'ok' ? '成功' : entry.outcome === 'paused' ? '暂停' : '失败';
     if (entry.outcome !== 'ok') result.className = 'error';
-    li.append(time, labels[entry.event] || entry.event, result);
+    const details = document.createElement('small');
+    details.textContent = [
+      entry.elapsed_ms != null ? entry.elapsed_ms + ' ms' : '',
+      entry.image_bytes != null ? entry.image_bytes.toLocaleString('en-US') + ' B' : '',
+      messages[entry.reason] || entry.reason
+    ].filter(Boolean).join(' · ');
+    li.append(time, labels[entry.event] || entry.event, details, result);
     return li;
   }));
 }
@@ -217,6 +241,7 @@ function report(error) {
 // A stop can supersede an in-flight request. Never resurrect an older response.
 async function run(task, interrupt = false) {
   if (pending && !interrupt) return;
+  stopSelection();
   const version = ++revision;
   pending = true;
   render();
@@ -313,9 +338,9 @@ async function installFrame(meta, current, transfer, keepZoom = false) {
   if (!await loadImage(meta, $('screen'), current, transfer)) return;
   frame = meta;
   frameEnd = deadline;
-  $('x').max = frame.width - 1;
-  $('y').max = frame.height - 1;
-  $('x').value = $('y').value = '';
+  $('x').max = $('toX').max = frame.width - 1;
+  $('y').max = $('toY').max = frame.height - 1;
+  $('x').value = $('y').value = $('toX').value = $('toY').value = '';
   $('marker').hidden = true;
   $('physical').textContent = direct ? '双击请用坐标按钮或 JSON 指令' : '点击截图选点，或输入图片坐标';
   $('picture').hidden = false;
@@ -327,6 +352,7 @@ async function installFrame(meta, current, transfer, keepZoom = false) {
   $('bounds').textContent = '(' + r.x + ', ' + r.y + ')　' + r.width + ' × ' + r.height;
   $('imageSize').textContent = frame.image_bytes.toLocaleString('en-US') + ' B';
   if (!keepZoom) { zoom = 1; sizePicture(); }
+  renderInspector();
   checkCommand();
 }
 
@@ -345,6 +371,7 @@ $('capture').onclick = () => run(async current => {
   if (!current() || !mine()) return;
   $('actionId').textContent = $('actual').textContent = '—';
   $('outcome').textContent = '已截图';
+  showChecks({captured:true});
   metrics(data.transfer, data.elapsed_ms);
   feedback('截图已更新，请选择动作', 'good');
 });
@@ -354,6 +381,12 @@ function point() {
   if (!frame || !Number.isInteger(x) || !Number.isInteger(y) ||
       x < 0 || y < 0 || x >= frame.width || y >= frame.height) return null;
   return {x, y};
+}
+
+function destination() {
+  const to_x = $('toX').valueAsNumber, to_y = $('toY').valueAsNumber;
+  return frame && Number.isInteger(to_x) && Number.isInteger(to_y) &&
+    to_x >= 0 && to_y >= 0 && to_x < frame.width && to_y < frame.height ? {to_x,to_y} : null;
 }
 
 function selectPoint() {
@@ -372,7 +405,7 @@ function selectPoint() {
 }
 
 function imagePoint(event) {
-  if (!valid() || pending) return null;
+  if (!valid() || pending || selecting) return null;
   const box = event.target.getBoundingClientRect();
   const x = Math.floor((event.clientX - box.left) * frame.width / box.width);
   const y = Math.floor((event.clientY - box.top) * frame.height / box.height);
@@ -393,19 +426,24 @@ $('screen').onclick = event => {
   selectPoint();
 };
 $('screen').oncontextmenu = event => {
-  if (!direct) return;
+  if (!direct && !selecting) return;
   event.preventDefault();
   const p = imagePoint(event);
   if (p && event.button === 2) send({type:'click', ...p, button:'right', count:1});
 };
 $('screen').addEventListener('wheel', event => {
-  if (!direct || event.ctrlKey || !event.deltaY) return;
+  if (!direct || selecting || event.ctrlKey || (!event.deltaY && !event.deltaX)) return;
   event.preventDefault();
   const p = imagePoint(event);
   if (!p || !$('steps').reportValidity() || !$('steps').value) return;
-  send({type:'scroll', ...p, steps:-Math.sign(event.deltaY) * $('steps').valueAsNumber});
+  const horizontal = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
+  const sign = horizontal ? Math.sign(event.deltaX || event.deltaY) : -Math.sign(event.deltaY);
+  send({type:'scroll', ...p, axis:horizontal?'horizontal':'vertical', steps:sign * $('steps').valueAsNumber});
 }, {passive:false});
 $('x').oninput = $('y').oninput = selectPoint;
+$('toX').oninput = $('toY').oninput = render;
+$('hoverPoint').onclick = () => send({type:'move', ...point()});
+$('dragPoint').onclick = () => send({type:'drag', ...point(), ...destination()});
 
 function toggleLookup(show) {
   $('lookup').hidden = !show;
@@ -413,7 +451,17 @@ function toggleLookup(show) {
 }
 
 const outcomeNames = {sent:'已发送', paused:'已暂停', unknown:'执行结果未知', pending:'执行中'};
+function showChecks(result = {}) {
+  $('sentStatus').textContent = result.sent === true ? '动作已发送' : result.sent === false ? '动作未发送' :
+    result.sent === null ? '发送未知' : '发送 —';
+  $('capturedStatus').textContent = result.captured === true ? '已获新画面' : result.captured === false ? '未获新画面' : '画面 —';
+  $('goalStatus').textContent = result.goal === 'matched' ? '符合预期' : result.goal === 'mismatch' ? '预期不符' : '目标未核实';
+  $('sentStatus').className = result.sent === true ? 'confirmed' : result.sent === false ? 'error' : '';
+  $('capturedStatus').className = result.captured === true ? 'confirmed' : '';
+  $('goalStatus').className = result.goal === 'matched' ? 'confirmed' : result.goal === 'mismatch' ? 'error' : '';
+}
 function showOutcome(result) {
+  showChecks(result);
   $('outcome').textContent = outcomeNames[result.status] + ' · ' + result.completed + '/' + result.total;
   $('actual').textContent = result.physical ? '(' + result.physical.join(', ') + ')' : '无坐标';
 }
@@ -471,7 +519,12 @@ $('lookupForm').onsubmit = event => {
 $('verifyFrame').onclick = () => $('capture').click();
 
 function send(action) {
-  if (pending || !valid() || !$('waitMs').reportValidity()) return;
+  if (pending || !valid()) return;
+  if (!$('waitMs').checkValidity()) {
+    $('settings').showModal();
+    $('waitMs').reportValidity();
+    return;
+  }
   const actions = Array.isArray(action) ? action : [action];
   const action_id = crypto.randomUUID();
   const frame_id = frame.frame_id;
@@ -484,8 +537,10 @@ function send(action) {
     $('lookupId').value = action_id;
     $('lookupStatus').textContent = '';
     $('outcome').textContent = '正在执行';
+    showChecks();
+    clearCopy();
     $('actual').textContent = $('bytes').textContent = $('timing').textContent = '—';
-    feedback(actions[0].type === 'launch' ? '等待目标窗口在前台就绪…' : refresh ? '执行中，等待新画面…' : '执行中…');
+    feedback(refresh ? '执行中，等待新画面和控件树…' : '执行中…');
     let result;
     try {
       result = await api('execute', {action_id, frame_id, actions, wait_ms, refresh});
@@ -498,6 +553,7 @@ function send(action) {
       if (!current()) return;
       $('timing').textContent = '等待 ' + Math.round(performance.now() - start) + ' ms';
       $('outcome').textContent = error.uncertain ? '执行结果未知' : '请求被拒绝';
+      showChecks({sent:error.uncertain ? null : false});
       if (error.uncertain) {
         toggleLookup(true);
         feedback(error.message + '，执行结果未知，正在查询原动作…', 'error');
@@ -510,7 +566,11 @@ function send(action) {
     if (!mine()) return;
     metrics(result.transfer, result.elapsed_ms);
     showOutcome(result);
-    if (actions[0].type === 'text') {
+    if (result.status === 'sent' && actions.at(-1).keys?.join('+') === 'ctrl+c') {
+      $('readClipboard').dataset.id = result.action_id;
+      $('readClipboard').hidden = false;
+    }
+    if (actions.some(a => a.type === 'text' || a.action === 'set_value')) {
       $('text').value = $('command').value = '';
       checkCommand();
     }
@@ -521,7 +581,11 @@ function send(action) {
       }
       catch (error) {
         if (error.status === 401) throw error;
-        if (current()) feedback(error.message + '。动作回执已确认，未重发，请截图核对。', 'error');
+        if (current()) {
+          $('capturedStatus').textContent = '画面读取失败';
+          $('capturedStatus').className = 'error';
+          feedback(error.message + '。动作回执已确认，未重发，请截图核对。', 'error');
+        }
         return;
       }
     }
@@ -540,13 +604,13 @@ for (const button of all('[data-click]')) button.onclick = () => {
 };
 for (const button of all('[data-scroll]')) button.onclick = () => {
   if (!$('steps').reportValidity() || !$('steps').value) return;
-  send({type:'scroll', ...point(), steps: $('steps').valueAsNumber * Number(button.dataset.scroll)});
+  send({type:'scroll', ...point(), axis:button.dataset.axis || 'vertical',
+    steps: $('steps').valueAsNumber * Number(button.dataset.scroll)});
 };
 const keys = chord => send({type: 'key', keys: chord.toLowerCase().split('+').map(k => k.trim())});
 for (const button of all('[data-key]')) button.onclick = () => keys(button.dataset.key);
 $('sendKeys').onclick = () => keys($('keys').value);
 $('sendText').onclick = () => send({type: 'text', text: $('text').value});
-for (const button of all('[data-app]')) button.onclick = () => send({type: 'launch', app: button.dataset.app});
 
 // Metadata polling never refreshes the lease or the desktop.
 setInterval(render, 500);

@@ -43,10 +43,10 @@ def test_examples_and_validation(page, console):
         ({"type": "scroll", "x": 1, "y": 9, "steps": 0}, "steps"),
         ({"type": "text", "text": "private\u0000"}, "text"),
         ({"type": "key", "keys": ["a", "ctrl"]}, "keys[0]"),
-        ({"type": "launch", "app": "private"}, "app"),
+        ({"type": "launch", "app": "private"}, "type"),
         ({"type": "text", "text": "private", "args": "private"}, "args"),
         (
-            [{"type": "key", "keys": ["7"]}, {"type": "key", "keys": ["enter"]}],
+            [{"type": "key", "keys": ["7"]}, {"type": "key", "keys": ["bad-key"]}],
             "actions[1].keys[0]",
         ),
     ):

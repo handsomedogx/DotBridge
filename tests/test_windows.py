@@ -2,8 +2,7 @@
 
 import ctypes as ct
 from ctypes import wintypes as wt
-from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 
@@ -81,14 +80,10 @@ def test_unicode_units_and_partial_release(adapter):
     assert cleanup.args[1][0].keyboard.flags == 6
 
 
-def test_only_allowlisted_system_binaries(adapter):
-    adapter._system = Path("system-directory")
-    with patch("app.adapters.windows.subprocess.Popen") as start:
-        for value in ("calc.exe", "calculator --arg", "../notepad", "cmd"):
-            with pytest.raises(ValueError):
-                adapter.launch(value)
-        start.assert_not_called()
-        adapter.launch("calculator")
-        start.assert_called_once_with(
-            [str(adapter._system / "calc.exe")], cwd=adapter._system, shell=False
-        )
+def test_browser_navigation_and_oem_shortcuts(adapter):
+    adapter.key(["browser_back"])
+    events = adapter._user.SendInput.call_args.args[1]
+    assert [(e.keyboard.vk, e.keyboard.flags) for e in events] == [(0xA6, 1), (0xA6, 3)]
+    adapter.key(["ctrl", "equal"])
+    events = adapter._user.SendInput.call_args.args[1]
+    assert [e.keyboard.vk for e in events] == [0x11, 0xBB, 0xBB, 0x11]

@@ -39,7 +39,6 @@ class Desktop:
                 }
                 for x in (-1600, 0)
             ],
-            "apps": ["calculator", "notepad"],
         }
 
     def capture(self, region):
@@ -48,17 +47,14 @@ class Desktop:
     def click(self, x, y, button, count):
         self.events.append(("click", x, y, button, count))
 
-    def scroll(self, x, y, steps):
-        self.events.append(("scroll", x, y, steps))
+    def scroll(self, x, y, steps, axis="vertical"):
+        self.events.append(("scroll", x, y, axis, steps))
 
     def key(self, keys):
         self.events.append(("key", list(keys)))
 
     def type_text(self, text):
         self.events.append(("text", text))
-
-    def launch(self, app):
-        self.events.append(("launch", app))
 
 
 def browser(app, origin=ORIGIN):
@@ -194,7 +190,7 @@ def test_scaled_click_replay_and_crop(controlled):
     client.post("/api/action", json=scroll).raise_for_status()
     assert desktop.events == [
         ("click", -1199, 201, "left", 2),
-        ("scroll", -81, 459, -3),
+        ("scroll", -81, 459, "vertical", -3),
     ]
 
 
@@ -208,6 +204,7 @@ def test_only_explicit_valid_actions_and_no_text_in_logs(controlled):
         action(frame, x=0.5, y=0),
         action(frame, x=True, y=0),
         action(frame, "key", keys=["unknown"]),
+        action(frame, "launch", app="calculator"),
         action(frame, "launch", app="cmd.exe"),
         action(frame, "launch", app="calculator", args=private),
         action(frame, "shell", command=private),
@@ -215,14 +212,12 @@ def test_only_explicit_valid_actions_and_no_text_in_logs(controlled):
         response = client.post("/api/action", json=invalid)
         assert response.status_code == 422 and private not in response.text
     for valid in (
-        action(frame, "launch", app="calculator"),
         action(frame, "key", keys=["ctrl", "a"]),
         action(frame, "text", text=private),
     ):
         response = client.post("/api/action", json=valid).raise_for_status()
         assert private not in response.text
     assert desktop.events == [
-        ("launch", "calculator"),
         ("key", ["ctrl", "a"]),
         ("text", private),
     ]
@@ -310,7 +305,7 @@ def test_partial_dispatch_is_never_retried(controlled, monkeypatch):
 
 def test_action_id_survives_owner_change(controlled):
     client, desktop, frame = controlled
-    request = action(frame, "launch", app="calculator")
+    request = action(frame, "key", keys=["enter"])
     client.post("/api/action", json=request).raise_for_status()
     client.post("/api/logout", json={}).raise_for_status()
     with browser(client.app) as other:
@@ -319,4 +314,4 @@ def test_action_id_survives_owner_change(controlled):
         request["frame_id"] = snapshot(other)["frame_id"]
         retry = other.post("/api/action", json=request)
         assert retry.status_code == 409 and retry.json()["detail"] == "duplicate_action"
-    assert desktop.events == [("launch", "calculator")]
+    assert desktop.events == [("key", ["enter"])]

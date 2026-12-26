@@ -6,6 +6,7 @@ from io import BytesIO
 
 from PIL import Image
 
+from app.core.content import extract_content
 from app.core.guard import signature
 
 _RECT = ("x", "y", "width", "height")
@@ -69,6 +70,7 @@ class Frame:
     mode: str
     focus: tuple | None = field(repr=False)
     signature: bytes = field(repr=False)
+    tree: dict = field(repr=False)
     id: str = field(default_factory=lambda: secrets.token_urlsafe(24), init=False)
 
     @property
@@ -87,6 +89,7 @@ class Frame:
             "image_bytes": len(self.data),
             "mime_type": self.mime_type,
             "image_url": f"/api/frames/{self.id}",
+            "tree": self.tree,
         }
 
     def matches(self, device: dict) -> bool:
@@ -106,7 +109,9 @@ class Frame:
         return px, py
 
 
-def capture_frame(adapter, device: dict, mode: str, region: dict | None) -> Frame:
+def capture_frame(
+    adapter, device: dict, mode: str, region: dict | None, *, with_tree=True
+) -> Frame:
     if mode not in ("auto", "raw"):
         raise ValueError("invalid_mode")
     screen = device["screen"].copy()
@@ -125,6 +130,16 @@ def capture_frame(adapter, device: dict, mode: str, region: dict | None) -> Fram
         if mode == "auto":
             image.thumbnail((1600, 1000), Image.Resampling.LANCZOS)
         encoded = _encode(image, mode)
+        unavailable = {"status": "unavailable", "window": "", "nodes": []}
+        tree = unavailable
+        if with_tree and focus and hasattr(adapter, "accessibility"):
+            try:
+                tree = adapter.accessibility(focus, region)
+            except (OSError, RuntimeError, ValueError):
+                tree = unavailable
+            if adapter.focus() != focus:
+                tree, focus = unavailable, None
+        tree["content"] = extract_content(tree)
         return Frame(
             screen,
             region,
@@ -135,4 +150,5 @@ def capture_frame(adapter, device: dict, mode: str, region: dict | None) -> Fram
             mode,
             focus,
             baseline,
+            tree,
         )

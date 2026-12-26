@@ -11,7 +11,6 @@ import pytest
 from PIL import Image
 from test_api import PASSWORD, Desktop, browser, login, snapshot
 
-from app.core import execution
 from app.core.config import Settings
 from app.main import create_app
 
@@ -136,7 +135,7 @@ def test_observe_is_separate_from_scaled_frame(owner):
         .content.startswith(b"\xff\xd8")
     )
     assert result["physical"] == [1599, 899]
-    assert desktop.events == [("scroll", 1599, 899, -2)]
+    assert desktop.events == [("scroll", 1599, 899, "vertical", -2)]
 
 
 def test_active_lease_expires_while_polling(owner):
@@ -146,6 +145,8 @@ def test_active_lease_expires_while_polling(owner):
     request = execute(frame, {"type": "text", "text": private}, refresh=False)
     response = client.post("/api/execute", json=request).raise_for_status()
     assert response.json()["frame"] is None
+    assert response.json()["sent"] is True and response.json()["captured"] is False
+    assert response.json()["goal"] == "unverified"
     assert response.json()["control"]["seconds"] == 90
     assert private not in response.text and private not in client.get("/api/logs").text
     desktop.now += 80
@@ -162,14 +163,15 @@ def test_invalid_input_rejected_before_any_dispatch(owner):
     for request in (
         execute(frame),
         execute(frame, {"type": "shell", "command": "invalid"}),
+        execute(frame, {"type": "launch", "app": "calculator"}),
         execute(frame, {"type": "launch", "app": "cmd.exe"}),
         execute(frame, {**CLICK, "args": "extra"}),
         execute(frame, {**CLICK, "x": 320}),
         execute(frame, {**CLICK, "y": -1}),
         execute(frame, digit, wait_ms=1001),
         execute(frame, digit, unexpected="extra"),
-        execute(frame, digit, key("f4")),
-        execute(frame, digit, CLICK),
+        execute(frame, digit, key("unknown")),
+        execute(frame, digit, {"type": "window", "window_id": "not-selected"}),
         execute(frame, *([digit] * 9)),
     ):
         assert client.post("/api/execute", json=request).status_code == 422
@@ -247,54 +249,11 @@ def test_unknown_and_failed_capture_never_reuse_the_input_frame(owner, monkeypat
     command = execute(new, CLICK)
     result = client.post("/api/execute", json=command).raise_for_status().json()
     assert result["status"] == "sent" and result["reason"] == "capture_failed"
+    assert result["sent"] is True and result["captured"] is False
+    assert result["goal"] == "unverified"
     assert result["frame"] is None
     assert client.post("/api/execute", json=execute(new, CLICK)).status_code == 409
     assert len(desktop.events) == 1
-
-
-@pytest.mark.parametrize("case", ["ready", "timeout", "lost"])
-def test_launch_waits_for_real_focus_and_never_returns_a_wrong_window(
-    owner, monkeypatch, case
-):
-    client, desktop, frame = owner
-    ticket = object()
-    probes = []
-    captured_at = []
-    capture = desktop.capture
-
-    def ready(probe, *, activate=False):
-        assert probe is ticket
-        probes.append(activate)
-        if case == "timeout":
-            return False
-        if case == "lost" and captured_at:
-            return False
-        return len(probes) >= 3
-
-    def tracked_capture(region):
-        captured_at.append(len(probes))
-        return capture(region)
-
-    monkeypatch.setattr(execution, "PROBE_INTERVAL", 0.001)
-    monkeypatch.setattr(execution, "LAUNCH_TIMEOUT", 0.05 if case == "timeout" else 2.0)
-    monkeypatch.setattr(desktop, "launch", lambda _: ticket)
-    monkeypatch.setattr(desktop, "launch_ready", ready, raising=False)
-    monkeypatch.setattr(desktop, "capture", tracked_capture)
-    command = execute(frame, {"type": "launch", "app": "calculator"})
-    response = client.post("/api/execute", json=command).raise_for_status().json()
-    assert response["completed"] == 1
-    if case == "timeout":
-        assert response["reason"] == "launch_timeout" and not captured_at
-    else:
-        assert len(captured_at) == 1 and captured_at[0] >= 5
-        assert probes[-2:] == [False, False]
-        if case == "lost":
-            assert response["reason"] == "launch_focus_lost"
-    if case == "ready":
-        assert response["status"] == "sent" and response["frame"]["image_url"]
-    else:
-        assert response["status"] == "paused" and response["frame"] is None
-    assert client.post("/api/execute", json=command).status_code == 409
 
 
 def test_invalid_field_path_never_echoes_values(owner):

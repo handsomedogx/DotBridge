@@ -206,6 +206,7 @@ def test_read_only_hd_and_explicit_double_click(page, ai):
     page.locator("#closeHD").click()
     assert not desktop.events
     assert page.locator("#frameId").inner_text() == source
+    page.locator("#manualMode").click()
     page.locator("#x").fill("1")
     page.locator("#y").fill("3")
     execute(page, page.get_by_role("button", name="双击", exact=True).click)
