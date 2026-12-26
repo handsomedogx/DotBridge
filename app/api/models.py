@@ -36,7 +36,7 @@ class BaseAction(Body):
         return str(UUID(value))
 
 
-class Point(BaseAction):
+class Point(Body):
     x: int
     y: int
 
@@ -59,7 +59,7 @@ class Scroll(Point):
         return value
 
 
-class Key(BaseAction):
+class Key(Body):
     type: Literal["key"]
     keys: list[str] = Field(min_length=1, max_length=4, repr=False)
 
@@ -77,7 +77,7 @@ class Key(BaseAction):
         return keys
 
 
-class Text(BaseAction):
+class Text(Body):
     type: Literal["text"]
     text: str = Field(min_length=1, max_length=2000, repr=False)
 
@@ -89,9 +89,62 @@ class Text(BaseAction):
         return value
 
 
-class Launch(BaseAction):
+class Launch(Body):
     type: Literal["launch"]
     app: Literal["calculator", "notepad"]
 
 
-Action = Annotated[Click | Scroll | Key | Text | Launch, Field(discriminator="type")]
+Step = Annotated[Click | Scroll | Key | Text | Launch, Field(discriminator="type")]
+
+
+class Execution(BaseAction):
+    actions: list[Step] = Field(min_length=1, max_length=8)
+    wait_ms: int = Field(default=150, ge=0, le=1000)
+    refresh: bool = True
+
+    @field_validator("actions")
+    @classmethod
+    def safe_batch(cls, steps):
+        if len(steps) > 1:
+            allowed = set("0123456789") | {
+                "add",
+                "subtract",
+                "multiply",
+                "divide",
+                "decimal",
+            }
+            if any(
+                not isinstance(step, Key)
+                or len(step.keys) != 1
+                or step.keys[0] not in allowed
+                for step in steps
+            ):
+                raise ValueError("unsupported batch")
+        return steps
+
+
+# Keep the flat v1 wire format, using exactly the same allowlist and validators.
+class ClickAction(BaseAction, Click):
+    pass
+
+
+class ScrollAction(BaseAction, Scroll):
+    pass
+
+
+class KeyAction(BaseAction, Key):
+    pass
+
+
+class TextAction(BaseAction, Text):
+    pass
+
+
+class LaunchAction(BaseAction, Launch):
+    pass
+
+
+Action = Annotated[
+    ClickAction | ScrollAction | KeyAction | TextAction | LaunchAction,
+    Field(discriminator="type"),
+]

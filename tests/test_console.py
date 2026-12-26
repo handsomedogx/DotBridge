@@ -108,7 +108,7 @@ def test_browser_click_at_two_zoom_levels(page, console):
         pw.expect(page.get_by_label("图片 X")).to_have_value(str(x))
         pw.expect(page.get_by_label("图片 Y")).to_have_value(str(y))
         assert desktop.events == expected
-        with page.expect_response("**/api/action") as sent:
+        with page.expect_response("**/api/execute") as sent:
             press("单击")
         assert sent.value.ok
         # The 3200x900 virtual desktop starts on the left-hand monitor at x=-1600.
@@ -117,7 +117,7 @@ def test_browser_click_at_two_zoom_levels(page, console):
 
     press("文字")
     page.get_by_label("输入文字").fill("小豆 157×23")
-    with page.expect_response("**/api/action") as sent:
+    with page.expect_response("**/api/execute") as sent:
         press("发送文字")
     assert sent.value.ok
     assert desktop.events == [*expected, ("text", "小豆 157×23")]
@@ -155,7 +155,7 @@ def test_busy_log_region_and_fullscreen(page, console):
     page.locator("#x").fill("10")
     page.locator("#y").fill("20")
     pw.expect(page.locator("#physical")).to_contain_text("-54")
-    with page.expect_response("**/api/action"):
+    with page.expect_response("**/api/execute"):
         page.get_by_role("button", name="单击", exact=True).click()
     assert desktop.events == [("click", -54, 120, "left", 1)]
     page.locator("#emergency").click()

@@ -6,7 +6,9 @@
   <title>DotBridge · Windows 远程控制台</title>
   <link rel="icon" href="/static/mark.svg">
   <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/transport.js"></script>
   <script defer src="/static/app.js"></script>
+  <script defer src="/static/observe.js"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -24,6 +26,10 @@
     <div class="bar">
       <span class="brand"><img src="/static/mark.svg" width="32" height="32" alt="">DotBridge</span>
       <span class="subtitle">Windows 远程控制台</span>
+      <div id="modes" class="segment" role="group" aria-label="操作模式" hidden>
+        <button id="manualMode" aria-pressed="true">人工模式</button>
+        <button id="aiMode" aria-pressed="false">AI 模式</button>
+      </div>
       <span class="spacer"></span>
       <span class="connection"><svg><use href="#lock"/></svg><span id="connection"></span></span>
       <button id="logout" class="plain" hidden><svg><use href="#door"/></svg>退出登录</button>
@@ -64,6 +70,7 @@
       <section id="preview" class="panel">
         <div class="toolbar">
           <h2><svg><use href="#monitor"/></svg>屏幕预览</h2>
+          <span id="gestureMode">点选坐标</span>
           <div class="spacer"></div>
           <select id="mode" aria-label="截图清晰度">
             <option value="auto">自适应</option><option value="raw">原始分辨率</option>
@@ -91,20 +98,46 @@
             <span id="marker" hidden></span>
           </div>
         </div>
+        <output id="frameNotice" hidden></output>
         <div class="foot">
           <span id="details">尚无截图</span>
           <span id="expires"></span>
           <div class="spacer"></div>
+          <button class="plain" id="openHD">高清观察</button>
           <button id="smaller" class="plain" aria-label="缩小" title="缩小">−</button>
           <button id="fit" class="plain" title="适应窗口" aria-label="适应窗口">100%</button>
           <button id="larger" class="plain" aria-label="放大" title="放大">+</button>
           <button id="fullscreen" class="plain"><svg><use href="#expand"/></svg>全屏</button>
           <button class="danger" id="fullStop">停止控制</button>
         </div>
+        <section id="receipt" aria-label="操作回执" aria-live="polite">
+          <div class="summary"><strong id="outcome">等待操作</strong><span id="timing">耗时 —</span><span id="bytes">传输 —</span></div>
+          <dl>
+            <div><dt>action_id</dt><dd id="actionId">—</dd></div>
+            <div><dt>frame_id</dt><dd id="frameId">—</dd></div>
+            <div><dt>原屏 / 图片</dt><dd id="dimensions">—</dd></div>
+            <div><dt>实际坐标</dt><dd id="actual">—</dd></div>
+            <div><dt>截图区域</dt><dd id="bounds">—</dd></div>
+            <div><dt>图像大小</dt><dd id="imageSize">—</dd></div>
+          </dl>
+        </section>
       </section>
       <aside>
+        <section class="panel command" id="aiPanel" hidden>
+          <div class="toolbar"><h2><span class="braces">{ }</span>AI 命令</h2><span class="spacer"></span><button class="plain" id="example">填入示例</button></div>
+          <label for="command">JSON 动作或按键数组</label>
+          <textarea id="command" rows="3" autocomplete="off" spellcheck="false" placeholder='{"type":"click","x":800,"y":600}' maxlength="16384"></textarea>
+          <div class="row"><output id="validation">可批量发送 2–8 个数字或运算键</output><button class="primary" id="executeCommand">执行命令</button></div>
+        </section>
         <section class="panel actions">
-          <div class="toolbar"><h2><svg><use href="#pointer"/></svg>操作面板</h2></div>
+          <div class="toolbar"><h2><svg><use href="#pointer"/></svg>操作面板</h2><div class="spacer"></div>
+            <label class="toggle"><input type="checkbox" id="autoRefresh" checked>动作后截图</label>
+          </div>
+          <div class="settings">
+            <label>等待界面更新<input id="waitMs" type="number" value="150" min="0" max="1000" required>毫秒</label>
+            <span id="autoNote">按需回图</span>
+          </div>
+          <div id="feedback" role="status"></div>
           <nav aria-label="动作类型">
             <button data-tab="mouse" aria-pressed="true">鼠标</button>
             <button data-tab="keyboard" aria-pressed="false">键盘</button>
@@ -143,7 +176,6 @@
             <button data-app="calculator" class="wide">启动计算器<svg><use href="#arrow"/></svg></button>
             <button data-app="notepad" class="wide">启动记事本<svg><use href="#arrow"/></svg></button>
           </div>
-          <div id="feedback" role="status"></div>
         </section>
         <section id="activity" class="panel">
           <div class="toolbar"><h2><svg><use href="#history"/></svg>操作日志</h2><span class="spacer"></span><button id="refreshLog" class="plain">刷新日志</button></div>
@@ -151,6 +183,30 @@
         </section>
       </aside>
     </div>
+    <dialog id="hd" aria-labelledby="hdTitle">
+      <div class="toolbar">
+        <h2 id="hdTitle"><svg><use href="#monitor"/></svg>高清观察</h2>
+        <span class="muted">只读 · 不改变操作画面</span>
+        <div class="spacer"></div>
+        <button id="hdStop" class="danger">停止控制</button>
+        <button id="closeHD">关闭观察</button>
+      </div>
+      <div class="hdControls">
+        <label>观察 X<input id="hx" type="number" required></label>
+        <label>观察 Y<input id="hy" type="number" required></label>
+        <label>宽度<input id="hw" type="number" min="1" required></label>
+        <label>高度<input id="hh" type="number" min="1" required></label>
+        <button id="hdEntire">整个桌面</button>
+        <button id="hdRead" class="primary">获取高清截图</button>
+      </div>
+      <div id="hdView"><img id="hdImage" alt="只读高清原图" draggable="false" hidden></div>
+      <div class="foot">
+        <output id="hdInfo">等待截图</output><span class="spacer"></span>
+        <button id="hdFit">适应窗口</button><button id="hdScale">原图尺寸</button>
+        <button id="hdMinus">缩小观察</button><button id="hdPlus">放大观察</button>
+      </div>
+      <output id="hdMeta"></output>
+    </dialog>
   </main>
 </body>
 </html>

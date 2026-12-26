@@ -127,6 +127,11 @@ def main():
         action="store_true",
         help="Start a temporary Cloudflare Quick Tunnel",
     )
+    options.add_argument(
+        "--named-tunnel",
+        action="store_true",
+        help="Start the configured Cloudflare Tunnel",
+    )
     args = parser.parse_args()
     if args.init:
         try:
@@ -143,6 +148,16 @@ def main():
         from app.tunnel import quick_tunnel
 
         tunnel = quick_tunnel(settings.port, settings.allowed_mail)
+    if args.named_tunnel:
+        from app.tunnel import named_tunnel
+
+        if not settings.cf_tunnel_token or not settings.cf_hostname:
+            parser.error(
+                "Set DOTBRIDGE_CF_TUNNEL_TOKEN and DOTBRIDGE_CF_HOSTNAME in .env"
+            )
+        tunnel = named_tunnel(
+            settings.port, settings.cf_tunnel_token, settings.cf_hostname
+        )
 
     # Claim the loopback port before starting any tunnel, even when another app is running.
     with socket.socket() as sock:
@@ -152,7 +167,8 @@ def main():
             app = create_app(settings, adapter=adapter, public_origin=public_origin)
             print(f"DotBridge: http://{HOST}:{settings.port}", flush=True)
             if public_origin:
-                print(f"Quick Tunnel: {public_origin}", flush=True)
+                label = "Named Tunnel" if args.named_tunnel else "Quick Tunnel"
+                print(f"{label}: {public_origin}", flush=True)
             config = uvicorn.Config(
                 app,
                 proxy_headers=False,

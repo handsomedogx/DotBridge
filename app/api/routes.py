@@ -1,29 +1,35 @@
 import asyncio
 import secrets
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
 
-from app.api.models import Action, Body, Login, Snapshot
+from app.api.models import Action, Body, Execution, Login, Snapshot
 from app.core.control import Bridge, Session
+from app.core.execution import perform
 
 
 def routes(bridge: Bridge):
     router = APIRouter(prefix="/api")
     gate = asyncio.Lock()
 
+    def verify(request: Request):
+        bridge.expire()
+        session = bridge.sessions.get(request.cookies.get(request.state.cookie))
+        if not session or session.origin != request.state.origin:
+            raise HTTPException(401, "login_required")
+        if request.method == "POST":
+            token = request.headers.get("x-csrf-token", "")
+            if not secrets.compare_digest(token.encode(), session.csrf.encode()):
+                raise HTTPException(403, "csrf")
+        return session
+
     async def authorize(request: Request):
         # Hold across validation and the worker call, never across response delivery.
         async with gate:
-            bridge.expire()
-            session = bridge.sessions.get(request.cookies.get(request.state.cookie))
-            if not session or session.origin != request.state.origin:
-                raise HTTPException(401, "login_required")
-            if request.method == "POST":
-                token = request.headers.get("x-csrf-token", "")
-                if not secrets.compare_digest(token.encode(), session.csrf.encode()):
-                    raise HTTPException(403, "csrf")
-            yield session
+            yield verify(request)
 
     Current = Annotated[Session, Depends(authorize, scope="function")]
 
@@ -81,6 +87,37 @@ def routes(bridge: Bridge):
     @router.post("/screen")
     def screen(options: Snapshot, session: Current):
         return bridge.screen(session, options)
+
+    @router.post("/observe")
+    def observe(options: Snapshot, session: Current):
+        return bridge.screen(session, options, observe=True)
+
+    async def check_access(request: Request):
+        # Reject unauthenticated callers before returning model validation errors.
+        async with gate:
+            verify(request)
+
+    @router.post("/execute", dependencies=[Depends(check_access)])
+    async def execute(command: Execution, request: Request):
+        started = time.perf_counter()
+        async with gate:
+            session = verify(request)
+            source, point = await run_in_threadpool(
+                bridge.reserve, session, command, command.actions[0]
+            )
+            # Consume the source frame once, even if the browser loses the reply.
+            bridge.active = command.action_id
+            bridge.frame = None
+        try:
+            result = await perform(
+                bridge, gate, session, command, source, point, request
+            )
+            result["elapsed_ms"] = round((time.perf_counter() - started) * 1000)
+            return result
+        finally:
+            async with gate:
+                if bridge.active == command.action_id:
+                    bridge.active = None
 
     @router.post("/action")
     def action(action: Action, session: Current):

@@ -2,13 +2,25 @@
 
 import math
 import secrets
+import time
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 
 from fastapi import HTTPException
 
-from app.api.models import Action, Click, Key, Launch, Point, Scroll, Snapshot, Text
+from app.api.models import (
+    Action,
+    BaseAction,
+    Click,
+    Key,
+    Launch,
+    Point,
+    Scroll,
+    Snapshot,
+    Step,
+    Text,
+)
 from app.core.config import Settings
 from app.core.screen import Frame, capture_frame
 
@@ -33,6 +45,7 @@ class Bridge:
         self.frame: Frame | None = None
         self.frame_until = 0
         self.used: dict[str, float] = {}
+        self.active: str | None = None
 
     def log(self, event: str, outcome="ok"):
         # Never store caller-provided parameters, keys, text, tokens or images.
@@ -45,6 +58,7 @@ class Bridge:
         )
 
     def clear(self, reason: str):
+        self.active = None
         self.owner = self.frame = None
         self.until = self.frame_until = 0
         self.log(reason)
@@ -53,6 +67,8 @@ class Bridge:
         now = self.now()
         if self.owner and now >= self.until:
             self.clear("expired")
+        if now >= self.frame_until:
+            self.frame = None
         for sid, session in list(self.sessions.items()):
             if now >= session.expires:
                 del self.sessions[sid]
@@ -114,32 +130,51 @@ class Bridge:
         if self.owner is not session:
             raise HTTPException(423, "no_control")
 
-    def screen(self, session, options: Snapshot):
+    def renew(self, session):
         self.require_owner(session)
+        self.until = min(self.now() + self.config.lease_ttl, session.expires)
+
+    def screen(self, session, options: Snapshot, *, observe=False):
+        self.require_owner(session)
+        if self.active:
+            raise HTTPException(409, "in_progress")
         region = options.region.model_dump() if options.region else None
-        self.frame = None
-        self.frame_until = min(self.now() + self.config.frame_ttl, self.until)
+        started = time.perf_counter()
+        deadline = self.now() + self.config.frame_ttl
         try:
             frame = capture_frame(
-                self.adapter, self.adapter.device(), options.mode, region
+                self.adapter,
+                self.adapter.device(),
+                "raw" if observe else options.mode,
+                region,
             )
         except ValueError:
             raise HTTPException(422, "invalid_region") from None
         self.require_owner(session)
-        if self.now() >= self.frame_until or not frame.matches(self.adapter.device()):
+        if self.now() >= deadline or not frame.matches(self.adapter.device()):
             raise HTTPException(409, "stale_frame")
-        self.frame = frame
-        self.log("screen")
-        return {**frame.payload(), "seconds": self.frame_until - self.now()}
+        self.renew(session)
+        if not observe:
+            self.frame = frame
+            self.frame_until = min(deadline, self.until)
+        self.log("observe" if observe else "screen")
+        return {
+            **frame.payload(),
+            "seconds": 0 if observe else self.frame_until - self.now(),
+            "control": self.lease(session),
+            "elapsed_ms": round((time.perf_counter() - started) * 1000),
+        }
 
-    def execute(self, session, action: Action):
+    def reserve(self, session, request: BaseAction, action: Step):
         self.require_owner(session)
-        if action.action_id in self.used:
+        if request.action_id in self.used:
             raise HTTPException(409, "duplicate_action")
+        if self.active:
+            raise HTTPException(409, "in_progress")
         frame = self.frame
         if (
             frame is None
-            or frame.id != action.frame_id
+            or frame.id != request.frame_id
             or self.now() >= self.frame_until
         ):
             raise HTTPException(409, "stale_frame")
@@ -154,7 +189,10 @@ class Bridge:
                 raise HTTPException(422, "invalid_point") from None
 
         # Reserve before dispatch. A partially sent Windows input must never be retried.
-        self.used[action.action_id] = self.now() + self.config.session_ttl
+        self.used[request.action_id] = self.now() + self.config.session_ttl
+        return frame, point
+
+    def dispatch(self, action: Step, point):
         try:
             if isinstance(action, Click):
                 self.adapter.click(*point, action.button, action.count)
@@ -171,4 +209,10 @@ class Bridge:
             self.frame = None
             raise HTTPException(503, "action_failed") from None
         self.log(action.type)
+
+    def execute(self, session, action: Action):
+        """Original single-action API. The caller controls the capture cycle."""
+        _, point = self.reserve(session, action, action)
+        self.dispatch(action, point)
+        self.renew(session)
         return {"status": "sent", "action_id": action.action_id, "physical": point}

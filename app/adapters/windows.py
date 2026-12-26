@@ -8,6 +8,7 @@ import subprocess
 from contextlib import contextmanager
 from ctypes import wintypes as wt
 from pathlib import Path
+from typing import NamedTuple
 
 from mss import MSS
 from PIL import Image
@@ -56,6 +57,29 @@ KEYS = {
     "decimal": 0x6E,
     "divide": 0x6F,
 }
+
+
+class WindowFocus(NamedTuple):
+    """Ephemeral identity of a keyboard target. Never include window text."""
+
+    hwnd: int
+    pid: int
+    child: int
+    rect: tuple[int, int, int, int]
+
+
+class _GUIThreadInfo(ct.Structure):
+    _fields_ = [
+        ("cbSize", wt.DWORD),
+        ("flags", wt.DWORD),
+        ("hwndActive", wt.HWND),
+        ("hwndFocus", wt.HWND),
+        ("hwndCapture", wt.HWND),
+        ("hwndMenuOwner", wt.HWND),
+        ("hwndMoveSize", wt.HWND),
+        ("hwndCaret", wt.HWND),
+        ("rcCaret", wt.RECT),
+    ]
 
 
 class _Mouse(ct.Structure):
@@ -116,6 +140,12 @@ class WindowsAdapter:
         user.MonitorFromPoint.restype = wt.HMONITOR
         user.SetPhysicalCursorPos.argtypes = [wt.INT, wt.INT]
         user.GetPhysicalCursorPos.argtypes = [wt.LPPOINT]
+        user.GetForegroundWindow.argtypes = []
+        user.GetForegroundWindow.restype = wt.HWND
+        user.GetWindowThreadProcessId.argtypes = [wt.HWND, wt.LPDWORD]
+        user.GetWindowThreadProcessId.restype = wt.DWORD
+        user.GetGUIThreadInfo.argtypes = [wt.DWORD, ct.POINTER(_GUIThreadInfo)]
+        user.GetWindowRect.argtypes = [wt.HWND, wt.LPRECT]
         user.SendInput.argtypes = [wt.UINT, ct.POINTER(_Input), wt.INT]
         user.SendInput.restype = wt.UINT
         self._dpi = ct.WinDLL("shcore").GetDpiForMonitor
@@ -181,6 +211,34 @@ class WindowsAdapter:
                 }
             )
             return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+
+    def focus(self) -> WindowFocus | None:
+        """Read the foreground thread without attaching to or activating it."""
+        api = self._user
+        info = _GUIThreadInfo(cbSize=ct.sizeof(_GUIThreadInfo))
+        pid, rect = wt.DWORD(), wt.RECT()
+        try:
+            with self._physical_pixels():
+                hwnd = api.GetForegroundWindow()
+                if (
+                    not hwnd
+                    or not api.GetWindowThreadProcessId(hwnd, ct.byref(pid))
+                    or not pid.value
+                    or not api.GetGUIThreadInfo(0, ct.byref(info))
+                    or info.hwndActive != hwnd
+                    or not info.hwndFocus
+                    or info.flags & 0x1E  # move/resize or menu mode, not caret blink
+                    or info.hwndCapture
+                    or not api.GetWindowRect(hwnd, ct.byref(rect))
+                    or rect.left >= rect.right
+                    or rect.top >= rect.bottom
+                    or api.GetForegroundWindow() != hwnd
+                ):
+                    return None
+                bounds = (rect.left, rect.top, rect.right, rect.bottom)
+                return WindowFocus(hwnd, pid.value, info.hwndFocus, bounds)
+        except OSError:
+            return None
 
     def _position(self, x: int, y: int) -> None:
         # A virtual desktop can contain gaps. MONITOR_DEFAULTTONULL rejects them.

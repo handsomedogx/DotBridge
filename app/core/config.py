@@ -26,6 +26,8 @@ class Settings:
     lease_ttl: int = 90
     frame_ttl: int = 30
     allowed_mail: str | None = None
+    cf_tunnel_token: str = field(default="", repr=False)
+    cf_hostname: str = ""
 
     def __post_init__(self):
         if not 24 <= len(self.password.strip()) <= 256:
@@ -50,4 +52,6 @@ class Settings:
             lease_ttl=int(values.get("DOTBRIDGE_LEASE_TTL", cls.lease_ttl)),
             frame_ttl=int(values.get("DOTBRIDGE_FRAME_TTL", cls.frame_ttl)),
             allowed_mail=values.get("DOTBRIDGE_ALLOWED_MAIL") or None,
+            cf_tunnel_token=values.get("DOTBRIDGE_CF_TUNNEL_TOKEN") or "",
+            cf_hostname=values.get("DOTBRIDGE_CF_HOSTNAME") or "",
         )

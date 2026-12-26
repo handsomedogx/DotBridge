@@ -7,6 +7,8 @@ from io import BytesIO
 
 from PIL import Image
 
+from app.core.guard import signature
+
 _RECT = ("x", "y", "width", "height")
 _MONITOR = (*_RECT, "dpi_x", "dpi_y", "primary")
 
@@ -41,7 +43,7 @@ def _check_region(screen: dict, region: dict, layout: tuple) -> None:
         raise ValueError("invalid_region")
 
 
-def _encode(image: Image.Image, mode: str) -> str:
+def _encode(image: Image.Image, mode: str) -> tuple[str, int]:
     with BytesIO() as buf:
         if mode == "raw":
             mime = "image/png"
@@ -58,7 +60,7 @@ def _encode(image: Image.Image, mode: str) -> str:
                 image.save(buf, "JPEG", quality=74, subsampling=2)
         return f"data:{mime};base64," + base64.b64encode(buf.getbuffer()).decode(
             "ascii"
-        )
+        ), buf.tell()
 
 
 @dataclass(slots=True)
@@ -69,6 +71,10 @@ class Frame:
     height: int
     _layout: tuple = field(repr=False)
     _image: str | None = field(repr=False)
+    mode: str
+    image_bytes: int
+    focus: tuple | None = field(repr=False)
+    signature: bytes = field(repr=False)
     id: str = field(default_factory=lambda: secrets.token_urlsafe(24), init=False)
 
     def payload(self) -> dict:
@@ -82,6 +88,8 @@ class Frame:
             "region": self.region.copy(),
             "width": self.width,
             "height": self.height,
+            "mode": self.mode,
+            "image_bytes": self.image_bytes,
             "image": image,
         }
 
@@ -111,10 +119,25 @@ def capture_frame(adapter, device: dict, mode: str, region: dict | None) -> Fram
         region = screen
     _check_region(screen, region, layout)
     region = region.copy()
+    focus = adapter.focus() if hasattr(adapter, "focus") else None
     with adapter.capture(region) as image:
+        if focus and focus != adapter.focus():
+            focus = None
         if image.size != (region["width"], region["height"]):
             raise RuntimeError("capture_size_changed")
+        baseline = signature(image) if focus else b""
         if mode == "auto":
             image.thumbnail((1600, 1000), Image.Resampling.LANCZOS)
-        encoded = _encode(image, mode)
-        return Frame(screen, region, image.width, image.height, layout, encoded)
+        encoded, size = _encode(image, mode)
+        return Frame(
+            screen,
+            region,
+            image.width,
+            image.height,
+            layout,
+            encoded,
+            mode,
+            size,
+            focus,
+            baseline,
+        )

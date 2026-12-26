@@ -1,4 +1,4 @@
-"""An optional, process-scoped cloudflared Quick Tunnel for the bound loopback port."""
+"""Optional, process-scoped cloudflared connectors for the bound loopback port."""
 
 import ctypes
 import os
@@ -17,6 +17,20 @@ _TIMEOUT = 30
 _ORIGIN = re.compile(
     rb"(?<!\S)https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com(?!\S)"
 )
+_HOSTNAME = re.compile(
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def normalize_hostname(hostname: str) -> str:
+    if (
+        not isinstance(hostname, str)
+        or len(hostname) > 253
+        or not _HOSTNAME.fullmatch(hostname)
+    ):
+        raise ValueError("Expected one exact ASCII DNS hostname without scheme or port")
+    return hostname.lower()
 
 
 @contextmanager
@@ -116,15 +130,15 @@ def _job(process):
         kernel.CloseHandle(job)
 
 
-def _drain(stream, require_pin: bool, ready: Future) -> None:
+def _drain(stream, require_pin: bool, ready: Future, configured_origin=None) -> None:
     # Keep the pipe drained after startup. Never echo or persist connector output.
-    origin = None
+    origin = configured_origin
     verified = not require_pin
     try:
         for line in stream:
             if ready.done():
                 continue
-            if match := _ORIGIN.search(line):
+            if not configured_origin and (match := _ORIGIN.search(line)):
                 origin = match.group().decode("ascii")
             if b"Authentication: One-Time PIN" in line:
                 verified = True
@@ -135,17 +149,43 @@ def _drain(stream, require_pin: bool, ready: Future) -> None:
             ready.set_result(None)
 
 
-@contextmanager
-def quick_tunnel(port: int, email: str | None):
+def _command(port: int):
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("Invalid tunnel port")
+    binary = shutil.which("cloudflared.exe")
+    if not binary:
+        raise RuntimeError("Install cloudflared and add it to PATH")
+    return [binary, "tunnel", "--no-autoupdate", "--protocol", "http2"]
+
+
+def _child_env():
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if not k.upper().startswith(("DOTBRIDGE_", "TUNNEL_", "CF_", "CLOUDFLARE_"))
+    }
+
+
+@contextmanager
+def named_tunnel(port: int, token: str, hostname: str):
+    """The published hostname and its loopback origin are routed by Cloudflare."""
+    origin = "https://" + normalize_hostname(hostname)
+    if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
+        raise ValueError("A valid named tunnel token is required")
+    command = [*_command(port), "run"]
+    env = _child_env()
+    env["TUNNEL_TOKEN"] = token
+    with _connector(command, env, False, configured_origin=origin) as registered:
+        yield registered
+
+
+@contextmanager
+def quick_tunnel(port: int, email: str | None):
     if email is not None and not re.fullmatch(
         r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", email
     ):
         raise ValueError("DOTBRIDGE_ALLOWED_MAIL must be one email address")
-    binary = shutil.which("cloudflared.exe")
-    if not binary:
-        raise RuntimeError("Install cloudflared and add it to PATH")
+    command = [*_command(port), "--url", f"http://127.0.0.1:{port}"]
     for folder in (".cloudflared", ".cloudflare-warp", "cloudflare-warp"):
         if any(
             (Path.home() / folder / name).exists()
@@ -155,22 +195,9 @@ def quick_tunnel(port: int, email: str | None):
                 "Existing cloudflared configuration detected. Quick Tunnel disabled."
             )
 
-    command = [
-        binary,
-        "tunnel",
-        "--no-autoupdate",
-        "--protocol",
-        "http2",
-        "--url",
-        f"http://127.0.0.1:{port}",
-    ]
     if email:
         command += ["--allowed-mail", email]
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.upper().startswith(("DOTBRIDGE_", "TUNNEL_", "CF_"))
-    }
+    env = _child_env()
     with ExitStack() as stack:
         with _registration() as extra:
             origin = stack.enter_context(_connector(command + extra, env, bool(email)))
@@ -178,7 +205,8 @@ def quick_tunnel(port: int, email: str | None):
 
 
 @contextmanager
-def _connector(command, env, require_pin):
+def _connector(command, env, require_pin, configured_origin=None):
+    kind = "Named Tunnel" if configured_origin else "Quick Tunnel"
     process = subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -192,16 +220,18 @@ def _connector(command, env, require_pin):
         with _job(process):
             ready = Future()
             reader = threading.Thread(
-                target=_drain, args=(process.stdout, require_pin, ready), daemon=True
+                target=_drain,
+                args=(process.stdout, require_pin, ready, configured_origin),
+                daemon=True,
             )
             reader.start()
             try:
                 origin = ready.result(timeout=_TIMEOUT)
             except TimeoutError:
-                raise RuntimeError("Quick Tunnel connection timed out") from None
+                raise RuntimeError(f"{kind} connection timed out") from None
             if not origin or process.poll() is not None:
                 raise RuntimeError(
-                    "Quick Tunnel failed. Check connectivity and cloudflared version."
+                    f"{kind} failed. Check connectivity and cloudflared version."
                 )
             yield origin
     finally:

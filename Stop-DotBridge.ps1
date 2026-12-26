@@ -13,10 +13,10 @@ $python = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '.venv\Scripts\pyt
 $server = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
 $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($server.ParentProcessId)"
 if (($parent.ExecutablePath -ne $python -and $server.ExecutablePath -ne $python) -or
-    $server.Name -ne 'python.exe' -or $server.CommandLine -notmatch ' -m app\.main( --tunnel)?$') {
+    $server.Name -ne 'python.exe' -or $server.CommandLine -notmatch ' -m app\.main( --(named-)?tunnel)?$') {
     throw "Port $Port does not belong to this DotBridge installation. No action taken."
 }
-if ($PSCmdlet.ShouldProcess("DotBridge on 127.0.0.1:$Port", 'Stop server and its temporary tunnel')) {
+if ($PSCmdlet.ShouldProcess("DotBridge on 127.0.0.1:$Port", 'Stop server and its tunnel connector')) {
     Stop-Process -Id $server.ProcessId
     Write-Output "Stopped DotBridge on port $Port."
 }
