@@ -1,6 +1,5 @@
 """On-demand captures and mapping from encoded image pixels to the Windows desktop."""
 
-import base64
 import secrets
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -43,13 +42,11 @@ def _check_region(screen: dict, region: dict, layout: tuple) -> None:
         raise ValueError("invalid_region")
 
 
-def _encode(image: Image.Image, mode: str) -> tuple[str, int]:
+def _encode(image: Image.Image, mode: str) -> bytes:
     with BytesIO() as buf:
         if mode == "raw":
-            mime = "image/png"
             image.save(buf, "PNG", compress_level=2)
         else:
-            mime = "image/jpeg"
             if image.mode != "RGB":
                 image = image.convert("RGB")
             # Preserve text edges on typical desktops, compress busy scenes more.
@@ -58,9 +55,7 @@ def _encode(image: Image.Image, mode: str) -> tuple[str, int]:
                 buf.seek(0)
                 buf.truncate()
                 image.save(buf, "JPEG", quality=74, subsampling=2)
-        return f"data:{mime};base64," + base64.b64encode(buf.getbuffer()).decode(
-            "ascii"
-        ), buf.tell()
+        return buf.getvalue()
 
 
 @dataclass(slots=True)
@@ -70,18 +65,18 @@ class Frame:
     width: int
     height: int
     _layout: tuple = field(repr=False)
-    _image: str | None = field(repr=False)
+    data: bytes = field(repr=False)
     mode: str
-    image_bytes: int
     focus: tuple | None = field(repr=False)
     signature: bytes = field(repr=False)
     id: str = field(default_factory=lambda: secrets.token_urlsafe(24), init=False)
 
+    @property
+    def mime_type(self) -> str:
+        return "image/png" if self.mode == "raw" else "image/jpeg"
+
     def payload(self) -> dict:
-        """Transfer the image to the HTTP response, keeping only coordinate metadata."""
-        if self._image is None:
-            raise RuntimeError("frame_already_sent")
-        image, self._image = self._image, None
+        """Only metadata goes into JSON. The reader must authenticate again."""
         return {
             "frame_id": self.id,
             "screen": self.screen.copy(),
@@ -89,8 +84,9 @@ class Frame:
             "width": self.width,
             "height": self.height,
             "mode": self.mode,
-            "image_bytes": self.image_bytes,
-            "image": image,
+            "image_bytes": len(self.data),
+            "mime_type": self.mime_type,
+            "image_url": f"/api/frames/{self.id}",
         }
 
     def matches(self, device: dict) -> bool:
@@ -128,7 +124,7 @@ def capture_frame(adapter, device: dict, mode: str, region: dict | None) -> Fram
         baseline = signature(image) if focus else b""
         if mode == "auto":
             image.thumbnail((1600, 1000), Image.Resampling.LANCZOS)
-        encoded, size = _encode(image, mode)
+        encoded = _encode(image, mode)
         return Frame(
             screen,
             region,
@@ -137,7 +133,6 @@ def capture_frame(adapter, device: dict, mode: str, region: dict | None) -> Fram
             layout,
             encoded,
             mode,
-            size,
             focus,
             baseline,
         )

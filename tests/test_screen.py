@@ -1,4 +1,3 @@
-import base64
 from io import BytesIO
 
 import pytest
@@ -43,10 +42,14 @@ def device():
     }
 
 
-def decode(payload, mime):
-    prefix, data = payload["image"].split(",")
-    assert prefix == f"data:image/{mime};base64"
-    image = Image.open(BytesIO(base64.b64decode(data, validate=True)))
+def decode(frame, mime):
+    payload = frame.payload()
+    assert "image" not in payload
+    assert payload["image_url"] == f"/api/frames/{frame.id}"
+    assert payload["mime_type"] == f"image/{mime}"
+    assert isinstance(frame.data, bytes) and len(frame.data) == payload["image_bytes"]
+    image = Image.open(BytesIO(frame.data))
+    assert image.format == mime.upper()
     assert image.size == (payload["width"], payload["height"])
     return image
 
@@ -58,13 +61,11 @@ def test_full_desktop_pixel_centres_and_monitor_gaps(device):
     assert desktop.calls == [device["screen"]]
     assert payload["screen"] == payload["region"] == device["screen"]
     assert payload["frame_id"] == frame.id
-    assert decode(payload, "jpeg").size == (1600, 500)
+    assert decode(frame, "jpeg").size == (1600, 500)
     assert frame.point(0, 0) == (-1199, -19)
     assert frame.point(599, 349) == (-1, 679)
     assert frame.point(600, 10) == (1, 1)
     assert frame.point(1599, 499) == (1999, 979)
-    with pytest.raises(RuntimeError):
-        frame.payload()
     for xy in [
         (599, 350),
         (600, 9),
@@ -85,7 +86,7 @@ def test_raw_crop_keeps_resolution_colour_and_offset(device):
     frame = capture_frame(desktop, device, "raw", region)
     payload = frame.payload()
     assert desktop.calls == [region] == [payload["region"]]
-    image = decode(payload, "png")
+    image = decode(frame, "png")
     assert image.size == (2619, 40)
     assert image.getpixel((0, 0)) == (19, 137, 245)
     region["x"] = payload["region"]["x"] = 0
@@ -96,14 +97,14 @@ def test_raw_crop_keeps_resolution_colour_and_offset(device):
 def test_scaled_crop_uses_rounded_dimensions_of_each_axis(device):
     region = {"x": -1000, "y": 24, "width": 2619, "height": 40}
     frame = capture_frame(Desktop(), device, "auto", region)
-    assert decode(frame.payload(), "jpeg").size == (1600, 24)
+    assert decode(frame, "jpeg").size == (1600, 24)
     assert frame.point(1200, 23) == (965, 63)
 
 
 def test_small_frame_layout_snapshot_and_unique_id(device):
     region = {"x": 5, "y": 6, "width": 12, "height": 26}
     frame = capture_frame(Desktop(), device, "auto", region)
-    assert decode(frame.payload(), "jpeg").size == (12, 26)
+    assert decode(frame, "jpeg").size == (12, 26)
     assert capture_frame(Desktop(), device, "auto", region).id != frame.id
     device["monitors"].reverse()
     assert frame.matches(device)

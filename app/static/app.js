@@ -13,6 +13,11 @@ const labels = {
   observe: '高清观察', batch: '批量按键', action: '执行动作'
 };
 const messages = {
+  launch_timeout: '应用启动请求已发送，8 秒内未确认新窗口在前台。请检查任务栏并手动截图',
+  launch_focus_lost: '截图时目标窗口已失去焦点，请检查前台窗口',
+  launch_unconfirmed: '无法确认新窗口，请手动截图核对',
+  action_not_found: '当前会话没有此回执，执行结果未知',
+  interrupted: '回执处理被中断，执行结果未知',
   in_progress: '已有动作正在执行，请等待回执', stopped: '控制已停止',
   screen_changed: '界面或显示器布局变化', focus_changed: '焦点或窗口位置改变',
   disconnected: '连接中断', capture_failed: '动作已发送，回图失败，请手动截图',
@@ -44,7 +49,8 @@ async function api(path, body) {
     opts.headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
     opts.body = JSON.stringify(body);
   }
-  return requestJson(path, opts, path === 'execute' ? 20000 : 12000);
+  const timeout = path === 'execute' ? 20000 : path.startsWith('actions/') ? 5000 : 12000;
+  return requestJson(path, opts, timeout);
 }
 
 function clearFrame() {
@@ -59,7 +65,7 @@ function clearFrame() {
   frameEnd = 0;
   $('picture').hidden = true;
   $('empty').hidden = false;
-  $('screen').removeAttribute('src');
+  releaseImage($('screen'));
   $('details').textContent = '尚无截图';
   $('details').removeAttribute('title');
   $('expires').textContent = '';
@@ -74,6 +80,8 @@ function signOut() {
   csrf = '';
   revision++;
   clearFrame();
+  $('lookupId').value = $('lookupStatus').textContent = '';
+  toggleLookup(false);
   if (document.fullscreenElement) document.exitFullscreen();
   $('logs').replaceChildren();
   $('keys').value = $('text').value = $('password').value = '';
@@ -103,6 +111,8 @@ function render() {
   $('acquire').disabled = pending || lease === 'busy';
   $('release').disabled = !mine();
   $('capture').disabled = pending || !mine();
+  $('verifyFrame').disabled = pending || !mine();
+  $('lookupAction').disabled = pending;
   $('logout').disabled = pending;
   $('openHD').disabled = pending || !mine();
   $('executeCommand').disabled = pending || !valid() || !commandReady;
@@ -298,19 +308,11 @@ function metrics(transfer, elapsed) {
   $('bytes').textContent = '响应 ' + transfer.bytes.toLocaleString('en-US') + ' B';
 }
 
-async function installFrame(data, current, keepZoom = false) {
-  const {image, ...meta} = data;
-  const next = new Image();
-  next.src = image;
-  await next.decode();
-  if (!current() || !mine()) return;
-  if (next.naturalWidth !== meta.width || next.naturalHeight !== meta.height || !meta.frame_id) {
-    throw new Error('截图尺寸异常，请重新截图');
-  }
-  // Decode away from the current <img>. An undecoded image never replaces it.
+async function installFrame(meta, current, transfer, keepZoom = false) {
+  const deadline = performance.now() + meta.seconds * 1000 - meta.deliveryMs;
+  if (!await loadImage(meta, $('screen'), current, transfer)) return;
   frame = meta;
-  frameEnd = performance.now() + frame.seconds * 1000 - (frame.deliveryMs || 0);
-  $('screen').src = image;
+  frameEnd = deadline;
   $('x').max = frame.width - 1;
   $('y').max = frame.height - 1;
   $('x').value = $('y').value = '';
@@ -339,7 +341,7 @@ $('capture').onclick = () => run(async current => {
   const data = await api('screen', options);
   if (!current()) return;
   updateLease(data.control);
-  await installFrame({...data, deliveryMs: data.transfer.ms}, current);
+  await installFrame({...data, deliveryMs: data.transfer.ms}, current, data.transfer);
   if (!current() || !mine()) return;
   $('actionId').textContent = $('actual').textContent = '—';
   $('outcome').textContent = '已截图';
@@ -405,6 +407,69 @@ $('screen').addEventListener('wheel', event => {
 }, {passive:false});
 $('x').oninput = $('y').oninput = selectPoint;
 
+function toggleLookup(show) {
+  $('lookup').hidden = !show;
+  $('showLookup').setAttribute('aria-expanded', String(show));
+}
+
+const outcomeNames = {sent:'已发送', paused:'已暂停', unknown:'执行结果未知', pending:'执行中'};
+function showOutcome(result) {
+  $('outcome').textContent = outcomeNames[result.status] + ' · ' + result.completed + '/' + result.total;
+  $('actual').textContent = result.physical ? '(' + result.physical.join(', ') + ')' : '无坐标';
+}
+
+// The only automatic follow-up to an uncertain POST is a session-scoped GET.
+// A missing receipt cannot prove that Windows never received the input.
+async function lookupAction(id, current, cause = '') {
+  const prefix = cause ? cause + ' · ' : '';
+  const output = $('lookupStatus');
+  for (const delay of cause ? [0, 350, 900] : [0]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (!current()) return;
+    output.textContent = '正在查询原动作…';
+    try {
+      const result = await api('actions/' + id);
+      if (!current()) return;
+      if (result.action_id !== id || !Object.hasOwn(outcomeNames, result.status)) {
+        throw new ApiError('回执不匹配');
+      }
+      if (result.status === 'pending' && cause && delay !== 900) continue;
+      const reason = messages[result.reason] || '';
+      output.textContent = [
+        outcomeNames[result.status], result.completed + '/' + result.total + ' 步',
+        result.status === 'pending' ? '' : result.elapsed_ms + ' ms',
+        result.physical ? '坐标 (' + result.physical.join(', ') + ')' : '',
+        result.frame_id ? '回图 ' + result.frame_id : '', reason
+      ].filter(Boolean).join(' · ');
+      if ($('actionId').textContent === id) showOutcome(result);
+      const next = result.status === 'pending' ? '稍后可再次查询' : '可截图核对';
+      feedback(prefix + '回查原动作' + outcomeNames[result.status] + '，未重发。' + next,
+        result.status === 'sent' ? 'good' : 'error');
+      return;
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (!current()) return;
+      if (cause && error.status === 404 && delay !== 900) continue;
+      output.textContent = error.message;
+      feedback(prefix + '查询未确认，执行结果未知。不会重发，请稍后查询或截图核对。', 'error');
+      return;
+    }
+  }
+}
+
+$('showLookup').onclick = () => toggleLookup($('lookup').hidden);
+$('lookupId').oninput = () => { $('lookupStatus').textContent = ''; };
+$('lookupForm').onsubmit = event => {
+  event.preventDefault();
+  const id = $('lookupId').value.trim().toLowerCase();
+  if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/.test(id)) {
+    $('lookupStatus').textContent = 'action_id · 请输入完整的 UUID';
+    return;
+  }
+  run(current => lookupAction(id, current));
+};
+$('verifyFrame').onclick = () => $('capture').click();
+
 function send(action) {
   if (pending || !valid() || !$('waitMs').reportValidity()) return;
   const actions = Array.isArray(action) ? action : [action];
@@ -416,9 +481,11 @@ function send(action) {
   run(async current => {
     const start = performance.now();
     $('actionId').textContent = action_id;
+    $('lookupId').value = action_id;
+    $('lookupStatus').textContent = '';
     $('outcome').textContent = '正在执行';
     $('actual').textContent = $('bytes').textContent = $('timing').textContent = '—';
-    feedback(refresh ? '执行中，等待新画面…' : '执行中…');
+    feedback(actions[0].type === 'launch' ? '等待目标窗口在前台就绪…' : refresh ? '执行中，等待新画面…' : '执行中…');
     let result;
     try {
       result = await api('execute', {action_id, frame_id, actions, wait_ms, refresh});
@@ -432,7 +499,9 @@ function send(action) {
       $('timing').textContent = '等待 ' + Math.round(performance.now() - start) + ' ms';
       $('outcome').textContent = error.uncertain ? '执行结果未知' : '请求被拒绝';
       if (error.uncertain) {
-        feedback(error.message + '，执行结果未知。不会重发，请重新截图核对。', 'error');
+        toggleLookup(true);
+        feedback(error.message + '，执行结果未知，正在查询原动作…', 'error');
+        await lookupAction(action_id, current, error.message);
         return;
       }
       throw error;
@@ -440,18 +509,21 @@ function send(action) {
     updateLease(result.control);
     if (!mine()) return;
     metrics(result.transfer, result.elapsed_ms);
-    $('outcome').textContent = ({sent:'已发送',paused:'已暂停',unknown:'执行结果未知'})[result.status] +
-      ' · ' + result.completed + '/' + result.total;
-    $('actual').textContent = result.physical ? '(' + result.physical.join(', ') + ')' : '无坐标';
+    showOutcome(result);
     if (actions[0].type === 'text') {
       $('text').value = $('command').value = '';
       checkCommand();
     }
     if (result.frame) {
       try {
-        await installFrame({...result.frame, deliveryMs: Math.max(0, result.transfer.ms - result.elapsed_ms)}, current, true);
+        await installFrame({...result.frame, deliveryMs: Math.max(0, result.transfer.ms - result.elapsed_ms)}, current, result.transfer, true);
+        if (current()) metrics(result.transfer, result.elapsed_ms);
       }
-      catch { feedback('已收到动作回执，回图解码失败，请重新截图核对', 'error'); return; }
+      catch (error) {
+        if (error.status === 401) throw error;
+        if (current()) feedback(error.message + '。动作回执已确认，未重发，请截图核对。', 'error');
+        return;
+      }
     }
     if (!current()) return;
     const reason = messages[result.reason] || '请检查当前画面';
@@ -462,60 +534,6 @@ function send(action) {
   });
 }
 
-let commandReady = false;
-function parseCommand() {
-  let value;
-  try { value = JSON.parse($('command').value); }
-  catch { throw new Error('请检查 JSON 格式'); }
-  const actions = Array.isArray(value) ? value : [value];
-  if (!actions.length || actions.length > 8) throw new Error('允许 1–8 个动作');
-  const fields = {
-    click: ['x','y','button','count'], scroll:['x','y','steps'],
-    key:['keys'], text:['text'], launch:['app']
-  };
-  for (const a of actions) {
-    if (!a || typeof a.type !== 'string' || !Object.hasOwn(fields, a.type)) throw new Error('不支持此动作类型');
-    if (Object.keys(a).some(k => k !== 'type' && !fields[a.type].includes(k))) throw new Error('包含不允许的参数');
-    if (actions.length > 1 && (a.type !== 'key' || !Array.isArray(a.keys) || a.keys.length !== 1 ||
-        typeof a.keys[0] !== 'string' || !/^(?:[0-9]|multiply|divide|add|subtract|decimal)$/.test(a.keys[0]))) {
-      throw new Error('批量仅允许数字或运算单键');
-    }
-    if (['click','scroll'].includes(a.type) && (!Number.isInteger(a.x) || !Number.isInteger(a.y) ||
-        a.x < 0 || a.y < 0 || !frame || a.x >= frame.width || a.y >= frame.height)) throw new Error('图片坐标越界或无画面');
-    if (a.type === 'click' && (('count' in a && ![1,2].includes(a.count)) ||
-        ('button' in a && !['left','middle','right'].includes(a.button)))) throw new Error('点击参数无效');
-    if (a.type === 'scroll' && (!Number.isInteger(a.steps) || !a.steps || Math.abs(a.steps) > 20)) throw new Error('滚动格数无效');
-    if (a.type === 'key' && (!Array.isArray(a.keys) || !a.keys.length || a.keys.length > 4 ||
-        a.keys.some(k => typeof k !== 'string'))) throw new Error('按键参数无效');
-    if (a.type === 'launch' && !['calculator','notepad'].includes(a.app)) throw new Error('应用不在白名单中');
-    if (a.type === 'text' && (typeof a.text !== 'string' || !a.text || a.text.length > 2000)) throw new Error('文字参数无效');
-  }
-  return actions;
-}
-
-function checkCommand() {
-  commandReady = false;
-  const label = $('validation');
-  label.className = '';
-  if (!$('command').value.trim()) label.textContent = '可批量发送 2–8 个数字或运算键';
-  else {
-    try {
-      const steps = parseCommand();
-      label.textContent = steps.length === 1 ? labels[steps[0].type] : steps.length + ' 个按键 · 逐步校验';
-      commandReady = true;
-    } catch (error) { label.textContent = error.message; label.className = 'error'; }
-  }
-  $('executeCommand').disabled = pending || !valid() || !commandReady;
-}
-$('command').oninput = checkCommand;
-$('example').onclick = () => {
-  $('command').value = JSON.stringify({type:'click', x: Math.floor((frame?.width || 1600) / 2),
-    y: Math.floor((frame?.height || 900) / 2), count:1});
-  checkCommand();
-};
-$('executeCommand').onclick = () => {
-  try { send(parseCommand()); } catch (error) { report(error); }
-};
 for (const button of all('[data-click]')) button.onclick = () => {
   const kind = button.dataset.click;
   send({type:'click', ...point(), button: kind === 'right' ? 'right' : 'left', count: kind === 'double' ? 2 : 1});

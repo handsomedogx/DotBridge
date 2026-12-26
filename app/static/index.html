@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <script defer src="/static/transport.js"></script>
   <script defer src="/static/app.js"></script>
+  <script defer src="/static/commands.js"></script>
   <script defer src="/static/observe.js"></script>
 </head>
 <body>
@@ -111,7 +112,18 @@
           <button class="danger" id="fullStop">停止控制</button>
         </div>
         <section id="receipt" aria-label="操作回执" aria-live="polite">
-          <div class="summary"><strong id="outcome">等待操作</strong><span id="timing">耗时 —</span><span id="bytes">传输 —</span></div>
+          <div class="summary"><strong id="outcome">等待操作</strong><span id="timing">耗时 —</span><span id="bytes">传输 —</span>
+            <button id="showLookup" aria-expanded="false" aria-controls="lookup" class="plain">查询动作状态</button>
+          </div>
+          <div id="lookup" hidden>
+            <form class="row" id="lookupForm">
+              <label for="lookupId">action_id</label>
+              <input id="lookupId" type="text" spellcheck="false" autocomplete="off" maxlength="36" required placeholder="输入动作 UUID">
+              <button class="accent" id="lookupAction" type="submit">查询回执</button>
+              <button id="verifyFrame" type="button">截图核对</button>
+            </form>
+            <output id="lookupStatus" for="lookupId"></output>
+          </div>
           <dl>
             <div><dt>action_id</dt><dd id="actionId">—</dd></div>
             <div><dt>frame_id</dt><dd id="frameId">—</dd></div>
@@ -124,10 +136,10 @@
       </section>
       <aside>
         <section class="panel command" id="aiPanel" hidden>
-          <div class="toolbar"><h2><span class="braces">{ }</span>AI 命令</h2><span class="spacer"></span><button class="plain" id="example">填入示例</button></div>
+          <div class="toolbar"><h2><span class="braces">{ }</span>AI 命令</h2><span class="spacer"></span><button class="plain" id="example" aria-haspopup="dialog" aria-controls="examples">示例与参数</button></div>
           <label for="command">JSON 动作或按键数组</label>
-          <textarea id="command" rows="3" autocomplete="off" spellcheck="false" placeholder='{"type":"click","x":800,"y":600}' maxlength="16384"></textarea>
-          <div class="row"><output id="validation">可批量发送 2–8 个数字或运算键</output><button class="primary" id="executeCommand">执行命令</button></div>
+          <textarea id="command" rows="3" autocomplete="off" spellcheck="false" placeholder='{"type":"click","x":800,"y":600}' maxlength="16384" aria-describedby="validation"></textarea>
+          <div class="row"><output id="validation" for="command" aria-live="polite">可批量发送 2–8 个数字或运算键</output><button class="primary" id="executeCommand" disabled>执行命令</button></div>
         </section>
         <section class="panel actions">
           <div class="toolbar"><h2><svg><use href="#pointer"/></svg>操作面板</h2><div class="spacer"></div>
@@ -183,6 +195,17 @@
         </section>
       </aside>
     </div>
+    <dialog id="examples" aria-labelledby="exampleTitle">
+      <div class="toolbar">
+        <h2 id="exampleTitle"><span class="braces">{ }</span>命令示例与参数</h2>
+        <span class="spacer"></span>
+        <button id="exampleStop" class="danger">停止控制</button>
+        <button id="closeExamples">关闭示例</button>
+      </div>
+      <output id="copyStatus" aria-live="polite"></output>
+      <div id="exampleList"></div>
+      <p>其他动作可用 <code>scroll</code>（含 x、y 和 steps，向上为正，绝对值 1–20）或 <code>launch</code>（app 为 calculator 或 notepad）。</p>
+    </dialog>
     <dialog id="hd" aria-labelledby="hdTitle">
       <div class="toolbar">
         <h2 id="hdTitle"><svg><use href="#monitor"/></svg>高清观察</h2>

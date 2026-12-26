@@ -84,7 +84,7 @@ def create_app(
             {
                 "Cache-Control": "no-store",
                 "Content-Security-Policy": (
-                    "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+                    "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
                     "base-uri 'none'; form-action 'self'; object-src 'none'"
                 ),
                 "X-Content-Type-Options": "nosniff",
@@ -97,8 +97,41 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
-        # FastAPI's default error can include rejected text and other fields.
-        return error(422, "invalid_input")
+        # Restrict the error path to known fields, never echo text or arbitrary keys.
+        allowed = {
+            "actions",
+            "keys",
+            "button",
+            "count",
+            "x",
+            "y",
+            "text",
+            "app",
+            "steps",
+            "type",
+            "frame_id",
+            "action_id",
+            "region",
+            "width",
+            "height",
+            "refresh",
+            "mode",
+            "wait_ms",
+        }
+        problems = []
+        for issue in exc.errors()[:8]:
+            path = ""
+            for part in issue["loc"]:
+                if isinstance(part, int):
+                    path += f"[{part}]"
+                elif part in allowed:
+                    path = f"{path}.{part}" if path else part
+            if issue["type"] in {"union_tag_not_found", "union_tag_invalid"}:
+                path = f"{path}.type" if path else "type"
+            problems.append({"field": path or "body", "code": issue["type"]})
+        return JSONResponse(
+            {"detail": "invalid_input", "errors": problems}, status_code=422
+        )
 
     @app.exception_handler(OSError)
     @app.exception_handler(RuntimeError)

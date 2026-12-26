@@ -4,7 +4,7 @@ import math
 import secrets
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -30,6 +30,7 @@ class Session:
     origin: str
     csrf: str
     expires: float
+    receipts: dict[str, dict] = field(default_factory=dict, repr=False)
 
 
 class Bridge:
@@ -43,6 +44,8 @@ class Bridge:
         self.owner: Session | None = None
         self.until = 0
         self.frame: Frame | None = None
+        self.observation: Frame | None = None
+        self.observation_until = 0
         self.frame_until = 0
         self.used: dict[str, float] = {}
         self.active: str | None = None
@@ -59,8 +62,8 @@ class Bridge:
 
     def clear(self, reason: str):
         self.active = None
-        self.owner = self.frame = None
-        self.until = self.frame_until = 0
+        self.owner = self.frame = self.observation = None
+        self.until = self.frame_until = self.observation_until = 0
         self.log(reason)
 
     def expire(self):
@@ -69,6 +72,8 @@ class Bridge:
             self.clear("expired")
         if now >= self.frame_until:
             self.frame = None
+        if now >= self.observation_until:
+            self.observation = None
         for sid, session in list(self.sessions.items()):
             if now >= session.expires:
                 del self.sessions[sid]
@@ -154,7 +159,10 @@ class Bridge:
         if self.now() >= deadline or not frame.matches(self.adapter.device()):
             raise HTTPException(409, "stale_frame")
         self.renew(session)
-        if not observe:
+        if observe:
+            self.observation = frame
+            self.observation_until = min(deadline, self.until)
+        else:
             self.frame = frame
             self.frame_until = min(deadline, self.until)
         self.log("observe" if observe else "screen")
@@ -164,6 +172,13 @@ class Bridge:
             "control": self.lease(session),
             "elapsed_ms": round((time.perf_counter() - started) * 1000),
         }
+
+    def image(self, session, frame_id):
+        self.require_owner(session)
+        for frame in (self.frame, self.observation):
+            if frame and frame.id == frame_id:
+                return frame
+        raise HTTPException(404, "frame_unavailable")
 
     def reserve(self, session, request: BaseAction, action: Step):
         self.require_owner(session)
@@ -190,6 +205,16 @@ class Bridge:
 
         # Reserve before dispatch. A partially sent Windows input must never be retried.
         self.used[request.action_id] = self.now() + self.config.session_ttl
+        session.receipts[request.action_id] = {
+            "action_id": request.action_id,
+            "status": "pending",
+            "reason": None,
+            "completed": 0,
+            "total": len(request.actions) if hasattr(request, "actions") else 1,
+            "physical": None,
+            "elapsed_ms": 0,
+            "frame_id": None,
+        }
         return frame, point
 
     def dispatch(self, action: Step, point):
@@ -203,7 +228,9 @@ class Bridge:
             elif isinstance(action, Text):
                 self.adapter.type_text(action.text)
             elif isinstance(action, Launch):
-                self.adapter.launch(action.app)
+                ticket = self.adapter.launch(action.app)
+                self.log(action.type)
+                return ticket
         except (OSError, RuntimeError, ValueError):
             self.log(action.type, "error")
             self.frame = None
@@ -212,7 +239,14 @@ class Bridge:
 
     def execute(self, session, action: Action):
         """Original single-action API. The caller controls the capture cycle."""
+        started = time.perf_counter()
         _, point = self.reserve(session, action, action)
-        self.dispatch(action, point)
-        self.renew(session)
+        receipt = session.receipts[action.action_id]
+        receipt.update(status="unknown", reason="action_failed")
+        try:
+            self.dispatch(action, point)
+            receipt.update(status="sent", reason=None, completed=1, physical=point)
+            self.renew(session)
+        finally:
+            receipt["elapsed_ms"] = round((time.perf_counter() - started) * 1000)
         return {"status": "sent", "action_id": action.action_id, "physical": point}

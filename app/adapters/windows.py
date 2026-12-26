@@ -7,6 +7,7 @@ import string
 import subprocess
 from contextlib import contextmanager
 from ctypes import wintypes as wt
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
@@ -14,6 +15,11 @@ from mss import MSS
 from PIL import Image
 
 _APPS = {"calculator": "calc.exe", "notepad": "notepad.exe"}
+_PACKAGES = {
+    "calculator": "microsoft.windowscalculator_8wekyb3d8bbwe",
+    "notepad": "microsoft.windowsnotepad_8wekyb3d8bbwe",
+}
+_ENUM_PROC = getattr(ct, "WINFUNCTYPE", ct.CFUNCTYPE)(wt.BOOL, wt.HWND, wt.LPARAM)
 _BUTTONS = {"left": (0x02, 0x04), "right": (0x08, 0x10), "middle": (0x20, 0x40)}
 _WHEEL, _WHEEL_DELTA = 0x0800, 120
 _EXTENDED, _KEYUP, _UNICODE = 1, 2, 4
@@ -66,6 +72,24 @@ class WindowFocus(NamedTuple):
     pid: int
     child: int
     rect: tuple[int, int, int, int]
+
+
+class _Target(NamedTuple):
+    hwnd: int
+    owner_pid: int
+    app_pid: int
+
+
+@dataclass(slots=True, repr=False)
+class LaunchTicket:
+    """Private per-launch evidence. Handles and PIDs never go to the browser."""
+
+    app: str
+    launcher_pid: int
+    previous: frozenset[int]
+    foreground: int | None
+    target: _Target | None = None
+    activation_requested: bool = False
 
 
 class _GUIThreadInfo(ct.Structure):
@@ -146,6 +170,15 @@ class WindowsAdapter:
         user.GetWindowThreadProcessId.restype = wt.DWORD
         user.GetGUIThreadInfo.argtypes = [wt.DWORD, ct.POINTER(_GUIThreadInfo)]
         user.GetWindowRect.argtypes = [wt.HWND, wt.LPRECT]
+        user.EnumWindows.argtypes = [_ENUM_PROC, wt.LPARAM]
+        user.EnumChildWindows.argtypes = [wt.HWND, _ENUM_PROC, wt.LPARAM]
+        user.GetWindow.argtypes = [wt.HWND, wt.UINT]
+        user.GetWindow.restype = wt.HWND
+        user.IsWindowVisible.argtypes = [wt.HWND]
+        user.IsWindowEnabled.argtypes = [wt.HWND]
+        user.IsIconic.argtypes = [wt.HWND]
+        user.IsHungAppWindow.argtypes = [wt.HWND]
+        user.SetForegroundWindow.argtypes = [wt.HWND]
         user.SendInput.argtypes = [wt.UINT, ct.POINTER(_Input), wt.INT]
         user.SendInput.restype = wt.UINT
         self._dpi = ct.WinDLL("shcore").GetDpiForMonitor
@@ -156,7 +189,20 @@ class WindowsAdapter:
             ct.POINTER(wt.UINT),
         ]
 
-        get_system_dir = ct.WinDLL("kernel32", use_last_error=True).GetSystemDirectoryW
+        self._dwm_attribute = ct.WinDLL("dwmapi").DwmGetWindowAttribute
+        self._dwm_attribute.argtypes = [wt.HWND, wt.DWORD, wt.LPVOID, wt.DWORD]
+        self._kernel = kernel = ct.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        kernel.OpenProcess.restype = wt.HANDLE
+        kernel.CloseHandle.argtypes = [wt.HANDLE]
+        kernel.GetPackageFamilyName.argtypes = [wt.HANDLE, wt.LPDWORD, wt.LPWSTR]
+        kernel.QueryFullProcessImageNameW.argtypes = [
+            wt.HANDLE,
+            wt.DWORD,
+            wt.LPWSTR,
+            wt.LPDWORD,
+        ]
+        get_system_dir = kernel.GetSystemDirectoryW
         get_system_dir.argtypes = [wt.LPWSTR, wt.UINT]
         path = ct.create_unicode_buffer(32768)
         if not 0 < get_system_dir(path, len(path)) < len(path):
@@ -313,9 +359,126 @@ class WindowsAdapter:
             ]
         )
 
-    def launch(self, app: str) -> None:
+    def _windows(self, parent: int | None = None) -> set[int]:
+        windows = set()
+
+        @_ENUM_PROC
+        def collect(hwnd, _):
+            windows.add(hwnd)
+            return True
+
+        if parent is not None:
+            self._user.EnumChildWindows(parent, collect, 0)
+        elif not self._user.EnumWindows(collect, 0):
+            raise OSError("Cannot enumerate application windows")
+        return windows
+
+    def _window_pid(self, hwnd: int) -> int:
+        pid = wt.DWORD()
+        self._user.GetWindowThreadProcessId(hwnd, ct.byref(pid))
+        return pid.value
+
+    def _process_app(self, pid: int) -> str | None:
+        """Recognize Store packages and exact system executables, never titles."""
+        kernel = self._kernel
+        process = kernel.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if not process:
+            return None
+        try:
+            buf = ct.create_unicode_buffer(1024)
+            size = wt.DWORD(len(buf))
+            if not kernel.GetPackageFamilyName(process, ct.byref(size), buf):
+                return next(
+                    (
+                        app
+                        for app, family in _PACKAGES.items()
+                        if family == buf.value.lower()
+                    ),
+                    None,
+                )
+            size.value = len(buf)
+            if kernel.QueryFullProcessImageNameW(process, 0, buf, ct.byref(size)):
+                path = Path(buf.value)
+                if path == self._system / "ApplicationFrameHost.exe":
+                    return "host"
+                for app, filename in _APPS.items():
+                    if path == self._system / filename:
+                        return app
+            return None
+        finally:
+            kernel.CloseHandle(process)
+
+    def _launch_target(self, hwnd: int, app: str) -> _Target | None:
+        user = self._user
+        cloaked = wt.DWORD()
+        if (
+            not user.IsWindowVisible(hwnd)
+            or not user.IsWindowEnabled(hwnd)
+            or user.IsIconic(hwnd)
+            or user.GetWindow(hwnd, 4)  # GW_OWNER: ignore dialogs and owned popups
+            or user.IsHungAppWindow(hwnd)
+            or self._dwm_attribute(hwnd, 14, ct.byref(cloaked), ct.sizeof(cloaked))
+            or cloaked.value  # DWMWA_CLOAKED includes windows on another desktop
+        ):
+            return None
+        pid = self._window_pid(hwnd)
+        owner = self._process_app(pid)
+        if owner == app:
+            return _Target(hwnd, pid, pid)
+        if owner == "host":
+            # UWP Calculator is hosted in a generic frame. Only a visible child
+            # belonging to the expected package identifies the application.
+            children = {
+                self._window_pid(child)
+                for child in self._windows(hwnd)
+                if user.IsWindowVisible(child)
+            }
+            for child in children - {pid, 0}:
+                if self._process_app(child) == app:
+                    return _Target(hwnd, pid, child)
+        return None
+
+    def launch(self, app: str) -> LaunchTicket:
         if app not in _APPS:
             raise ValueError("Application not allowed")
-        subprocess.Popen(
+        previous = frozenset(self._windows())
+        foreground = self._user.GetForegroundWindow()
+        process = subprocess.Popen(
             [str(self._system / _APPS[app])], cwd=self._system, shell=False
         )
+        return LaunchTicket(app, process.pid, previous, foreground)
+
+    def launch_ready(self, ticket: LaunchTicket, *, activate: bool = False) -> bool:
+        """Non-blocking probe. Never substitute an older instance or steal focus."""
+        if ticket.target:
+            target = ticket.target
+            if self._launch_target(target.hwnd, ticket.app) != target:
+                return False
+        else:
+            candidates = [
+                match
+                for hwnd in self._windows() - ticket.previous
+                if (match := self._launch_target(hwnd, ticket.app)) is not None
+            ]
+            own = [m for m in candidates if m.app_pid == ticket.launcher_pid]
+            matches = own or candidates  # calc.exe may have already exited
+            if len(matches) != 1:
+                return False
+            target = matches[0]
+
+        current = self._user.GetForegroundWindow()
+        if (
+            activate
+            and not ticket.activation_requested
+            and not ticket.target
+            and current != target.hwnd
+            and current in (None, ticket.foreground)
+        ):
+            ticket.activation_requested = True
+            # Windows may deny activation. Only the subsequent focus check counts.
+            self._user.SetForegroundWindow(target.hwnd)
+        focus = self.focus()
+        if not focus or (focus.hwnd, focus.pid) != (target.hwnd, target.owner_pid):
+            return False
+        ticket.target = target
+        return True

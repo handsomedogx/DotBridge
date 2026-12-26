@@ -1,6 +1,5 @@
 """Execute and observe via the HTTP boundary, always on a simulated desktop."""
 
-import base64
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +11,7 @@ import pytest
 from PIL import Image
 from test_api import PASSWORD, Desktop, browser, login, snapshot
 
+from app.core import execution
 from app.core.config import Settings
 from app.main import create_app
 
@@ -102,10 +102,11 @@ def test_post_click_image_and_replay(owner):
     assert fresh["frame_id"] != frame["frame_id"] and fresh["seconds"] > 0
     assert fresh["region"] == REGION and fresh["screen"] == desktop.device()["screen"]
     assert (fresh["width"], fresh["height"]) == (320, 160)
-    header, data = fresh["image"].split(",", 1)
-    raw = base64.b64decode(data, validate=True)
-    assert header == "data:image/png;base64" and len(raw) == fresh["image_bytes"]
-    with Image.open(BytesIO(raw)) as image:
+    assert "image" not in fresh
+    binary = client.get(fresh["image_url"]).raise_for_status()
+    assert binary.headers["content-type"] == fresh["mime_type"] == "image/png"
+    assert len(binary.content) == fresh["image_bytes"]
+    with Image.open(BytesIO(binary.content)) as image:
         assert image.getpixel((319, 159)) == (0, 128, 0)
     # Test the frame and request ID independently.
     assert client.post("/api/execute", json=execute(frame, CLICK)).status_code == 409
@@ -122,12 +123,18 @@ def test_observe_is_separate_from_scaled_frame(owner):
         .raise_for_status()
         .json()
     )
-    assert hd["image"].startswith("data:image/png;base64,")
+    assert "image" not in hd and hd["mime_type"] == "image/png"
+    assert client.get(hd["image_url"]).raise_for_status().content.startswith(b"\x89PNG")
     assert hd["region"] == REGION and hd["frame_id"] != full["frame_id"]
     assert client.post("/api/execute", json=execute(hd, CLICK)).status_code == 409
     request = execute(full, {"type": "scroll", "x": 1599, "y": 449, "steps": -2})
     result = client.post("/api/execute", json=request).raise_for_status().json()
-    assert result["frame"]["image"].startswith("data:image/jpeg;base64,")
+    assert result["frame"]["mime_type"] == "image/jpeg"
+    assert (
+        client.get(result["frame"]["image_url"])
+        .raise_for_status()
+        .content.startswith(b"\xff\xd8")
+    )
     assert result["physical"] == [1599, 899]
     assert desktop.events == [("scroll", 1599, 899, -2)]
 
@@ -243,3 +250,57 @@ def test_unknown_and_failed_capture_never_reuse_the_input_frame(owner, monkeypat
     assert result["frame"] is None
     assert client.post("/api/execute", json=execute(new, CLICK)).status_code == 409
     assert len(desktop.events) == 1
+
+
+@pytest.mark.parametrize("case", ["ready", "timeout", "lost"])
+def test_launch_waits_for_real_focus_and_never_returns_a_wrong_window(
+    owner, monkeypatch, case
+):
+    client, desktop, frame = owner
+    ticket = object()
+    probes = []
+    captured_at = []
+    capture = desktop.capture
+
+    def ready(probe, *, activate=False):
+        assert probe is ticket
+        probes.append(activate)
+        if case == "timeout":
+            return False
+        if case == "lost" and captured_at:
+            return False
+        return len(probes) >= 3
+
+    def tracked_capture(region):
+        captured_at.append(len(probes))
+        return capture(region)
+
+    monkeypatch.setattr(execution, "PROBE_INTERVAL", 0.001)
+    monkeypatch.setattr(execution, "LAUNCH_TIMEOUT", 0.05 if case == "timeout" else 2.0)
+    monkeypatch.setattr(desktop, "launch", lambda _: ticket)
+    monkeypatch.setattr(desktop, "launch_ready", ready, raising=False)
+    monkeypatch.setattr(desktop, "capture", tracked_capture)
+    command = execute(frame, {"type": "launch", "app": "calculator"})
+    response = client.post("/api/execute", json=command).raise_for_status().json()
+    assert response["completed"] == 1
+    if case == "timeout":
+        assert response["reason"] == "launch_timeout" and not captured_at
+    else:
+        assert len(captured_at) == 1 and captured_at[0] >= 5
+        assert probes[-2:] == [False, False]
+        if case == "lost":
+            assert response["reason"] == "launch_focus_lost"
+    if case == "ready":
+        assert response["status"] == "sent" and response["frame"]["image_url"]
+    else:
+        assert response["status"] == "paused" and response["frame"] is None
+    assert client.post("/api/execute", json=command).status_code == 409
+
+
+def test_invalid_field_path_never_echoes_values(owner):
+    client, _, frame = owner
+    invalid = execute(frame, key("1"), {"type": "key", "keys": [True]})
+    result = client.post("/api/execute", json=invalid)
+    assert result.status_code == 422
+    assert result.json()["errors"][0]["field"] == "actions[1].keys[0]"
+    assert "input" not in result.json()["errors"][0]

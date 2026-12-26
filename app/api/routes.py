@@ -2,6 +2,7 @@ import asyncio
 import secrets
 import time
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
@@ -92,6 +93,18 @@ def routes(bridge: Bridge):
     def observe(options: Snapshot, session: Current):
         return bridge.screen(session, options, observe=True)
 
+    @router.get("/frames/{frame_id}")
+    def image(frame_id: str, session: Current):
+        frame = bridge.image(session, frame_id)
+        return Response(frame.data, media_type=frame.mime_type)
+
+    @router.get("/actions/{action_id}")
+    def receipt(action_id: UUID, session: Current):
+        saved = session.receipts.get(str(action_id))
+        if saved is None:
+            raise HTTPException(404, "action_not_found")
+        return saved.copy()
+
     async def check_access(request: Request):
         # Reject unauthenticated callers before returning model validation errors.
         async with gate:
@@ -108,6 +121,8 @@ def routes(bridge: Bridge):
             # Consume the source frame once, even if the browser loses the reply.
             bridge.active = command.action_id
             bridge.frame = None
+            saved = session.receipts[command.action_id]
+        result = None
         try:
             result = await perform(
                 bridge, gate, session, command, source, point, request
@@ -115,9 +130,31 @@ def routes(bridge: Bridge):
             result["elapsed_ms"] = round((time.perf_counter() - started) * 1000)
             return result
         finally:
-            async with gate:
-                if bridge.active == command.action_id:
-                    bridge.active = None
+            # Finalize before the response reaches the proxy. Even if the client
+            # disconnects, retain the outcome without retaining the input or pixels.
+            if result is None:
+                saved.update(
+                    status="unknown",
+                    reason="interrupted",
+                    elapsed_ms=round((time.perf_counter() - started) * 1000),
+                )
+            else:
+                saved.update(
+                    {
+                        key: result[key]
+                        for key in (
+                            "status",
+                            "reason",
+                            "completed",
+                            "physical",
+                            "elapsed_ms",
+                        )
+                    }
+                )
+                if result["frame"]:
+                    saved["frame_id"] = result["frame"]["frame_id"]
+            if bridge.active == command.action_id:
+                bridge.active = None
 
     @router.post("/action")
     def action(action: Action, session: Current):

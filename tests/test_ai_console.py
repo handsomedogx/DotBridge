@@ -98,6 +98,13 @@ def test_lost_response_freezes_old_image_without_replay(page, ai, status, reason
     desktop, image = ai
     pending = []
     page.route("**/api/execute", pending.append)
+    lookups = []
+    page.on(
+        "request",
+        lambda request: (
+            lookups.append(request) if "/api/actions/" in request.url else None
+        ),
+    )
     button = page.locator("#executeCommand")
     page.locator("#command").fill('{"type":"key","keys":["7"]}')
     with page.expect_request("**/api/execute"):
@@ -116,14 +123,54 @@ def test_lost_response_freezes_old_image_without_replay(page, ai, status, reason
     else:
         pending[0].abort("internetdisconnected")
     feedback = page.locator("#feedback")
-    pw.expect(feedback).to_contain_text("未知")
+    pw.expect(feedback).to_contain_text("回查原动作已发送")
     pw.expect(feedback).to_contain_text(re.compile(reason))
+    uid = pending[0].request.post_data_json["action_id"]
+    assert (
+        len(lookups) == 1
+        and lookups[0].url.endswith(uid)
+        and lookups[0].method == "GET"
+    )
+    pw.expect(page.locator("#lookupId")).to_have_value(uid)
+    page.locator("#lookupAction").click()
+    pw.expect(page.locator("#lookupStatus")).to_contain_text("1/1")
     pw.expect(image).to_be_visible()
     pw.expect(button).to_be_disabled()
-    page.locator("#capture").click()
+    page.locator("#verifyFrame").click()
     pw.expect(button).to_be_enabled()
     assert len(pending) == 1
     assert desktop.events == [("key", ["7"])]
+
+
+def test_missing_receipt_is_not_permission_to_resubmit(page, ai):
+    desktop, image = ai
+    attempts = []
+
+    def unavailable(route):
+        attempts.append(route.request)
+        route.fulfill(status=502, content_type="text/html", body="<html>proxy</html>")
+
+    page.route("**/api/execute", unavailable)
+    image.click()
+    pw.expect(page.locator("#lookupStatus")).to_contain_text("没有此回执")
+    pw.expect(page.locator("#feedback")).to_contain_text("结果未知")
+    pw.expect(page.locator("#picture")).to_have_attribute("aria-disabled", "true")
+    assert len(attempts) == 1 and not desktop.events
+
+
+def test_image_502_does_not_lose_or_repeat_confirmed_input(page, ai):
+    desktop, image = ai
+    src = image.get_attribute("src")
+    assert src.startswith("blob:")
+    page.route(
+        "**/api/frames/*", lambda route: route.fulfill(status=502, body="bad gateway")
+    )
+    image.click()
+    pw.expect(page.locator("#feedback")).to_contain_text("502")
+    pw.expect(page.locator("#feedback")).to_contain_text("回执已确认")
+    pw.expect(page.locator("#outcome")).to_contain_text("已发送")
+    assert image.get_attribute("src") == src and len(desktop.events) == 1
+    pw.expect(page.locator("#picture")).to_have_attribute("aria-disabled", "true")
 
 
 @pytest.mark.parametrize(

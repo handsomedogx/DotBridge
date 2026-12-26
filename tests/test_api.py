@@ -185,7 +185,10 @@ def test_scaled_click_replay_and_crop(controlled):
     region = {"x": -400, "y": 300, "width": 320, "height": 160}
     crop = snapshot(client, mode="raw", region=region)
     assert crop["region"] == region
-    assert crop["image"].startswith("data:image/png;base64,")
+    assert crop["mime_type"] == "image/png" and "image" not in crop
+    assert (
+        client.get(crop["image_url"]).raise_for_status().content.startswith(b"\x89PNG")
+    )
     assert client.post("/api/action", json=action(full, x=1, y=1)).status_code == 409
     scroll = action(crop, "scroll", x=319, y=159, steps=-3)
     client.post("/api/action", json=scroll).raise_for_status()

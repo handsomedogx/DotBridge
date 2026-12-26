@@ -9,7 +9,7 @@ function clearObservation() {
   if ($('hd').open) $('hd').close();
   observation = null;
   $('hdImage').hidden = true;
-  $('hdImage').removeAttribute('src');
+  releaseImage($('hdImage'));
   $('hdInfo').textContent = '等待截图';
   $('hdMeta').textContent = '';
 }
@@ -37,13 +37,9 @@ function readHD() {
       const data = await api('observe', {mode:'raw',region});
       if (!current() || !mine()) return;
       updateLease(data.control);
-      const {image,...meta} = data;
-      const next = new Image();
-      next.src = image;
-      await next.decode();
-      if (!current() || !mine() || observeVersion !== version) return;
-      observation = meta;
-      $('hdImage').src = image;
+      if (!await loadImage(data, $('hdImage'), () => current() && observeVersion === version, data.transfer)) return;
+      observation = data;
+      const meta = data;
       $('hdImage').hidden = false;
       $('hdMeta').textContent = 'frame_id ' + meta.frame_id + ' · 原屏 ' + meta.screen.width + ' × ' + meta.screen.height +
         ' · 区域 (' + region.x + ', ' + region.y + ') ' + meta.width + ' × ' + meta.height +
