@@ -34,6 +34,7 @@ def desktop(adapter):
     user.GetAncestor.side_effect = lambda hwnd, _: 20 if hwnd == 7 else hwnd
     user.IsHungAppWindow.side_effect = lambda hwnd: hwnd == 8
     user.IsIconic.side_effect = lambda hwnd: hwnd == 13
+    user.GetWindowThreadProcessId.side_effect = lambda hwnd, _: hwnd + 500
     adapter._window_pid = Mock(side_effect=lambda hwnd: hwnd + 50)
 
     def enumerate_windows(callback, arg):
@@ -50,6 +51,10 @@ def desktop(adapter):
         buf.value = " " if hwnd == 10 else f"示例 {hwnd}"
         return len(buf.value)
 
+    def class_name(hwnd, buf, capacity):
+        buf.value = "TestWindow"
+        return len(buf.value)
+
     def bounds(hwnd, ptr):
         rect = ct.cast(ptr, wt.LPRECT).contents
         rect.left, rect.top, rect.right, rect.bottom = -300, 10, 500, 700
@@ -58,6 +63,7 @@ def desktop(adapter):
     user.EnumWindows.side_effect = enumerate_windows
     adapter._dwm_attribute = Mock(side_effect=dwm_attribute)
     user.GetWindowTextW.side_effect = caption
+    user.GetClassNameW.side_effect = class_name
     user.GetWindowRect.side_effect = bounds
     yield adapter
     user.SendInput.assert_not_called()
@@ -71,6 +77,7 @@ def test_list_only_switchable_windows_in_z_order(desktop):
     assert windows[2] == {
         "hwnd": 14,
         "pid": 64,
+        "identity": (514, "TestWindow"),
         "title": "示例 14",
         "active": True,
         "minimized": False,
@@ -94,7 +101,7 @@ def test_restore_and_switch_only_the_selected_window(desktop):
         return True
 
     user.SetForegroundWindow.side_effect = activate
-    desktop.switch_window({"hwnd": 13, "pid": 63})
+    desktop.switch_window({"hwnd": 13, "pid": 63, "identity": (513, "TestWindow")})
     user.ShowWindowAsync.assert_called_once_with(13, 9)
     user.SetForegroundWindow.assert_called_once_with(13)
     user.EnumWindows.assert_not_called()
@@ -112,7 +119,7 @@ def test_reject_invalid_hidden_or_recycled_window(desktop, hwnd, pid):
 
 
 def test_switch_rechecks_identity_and_foreground(desktop):
-    window = {"hwnd": 12, "pid": 62}
+    window = {"hwnd": 12, "pid": 62, "identity": (512, "TestWindow")}
     with (
         patch("app.adapters.windows.time.monotonic", side_effect=[0, 1]),
         pytest.raises(OSError, match="foreground"),
@@ -121,6 +128,25 @@ def test_switch_rechecks_identity_and_foreground(desktop):
     desktop._window_pid.side_effect = [62, 62, 123]
     with pytest.raises(OSError, match="changed"):
         desktop.switch_window(window)
+
+
+@pytest.mark.parametrize("identity", [None, (514, "ChangedClass"), (33, "TestWindow")])
+def test_switch_refuses_a_recycled_handle_in_the_same_process(desktop, identity):
+    window = desktop.windows()[-1]
+    desktop._window_identity = Mock(return_value=identity)
+    with pytest.raises(ValueError, match="unavailable"):
+        desktop.switch_window(window)
+    desktop._user.ShowWindowAsync.assert_not_called()
+    desktop._user.SetForegroundWindow.assert_not_called()
+
+
+def test_switch_does_not_depend_on_caption_or_position(desktop):
+    window = desktop.windows()[-1]
+    window.update(
+        title="previous title", rect={"x": 200, "y": 300, "width": 50, "height": 60}
+    )
+    desktop.switch_window(window)
+    desktop._user.SetForegroundWindow.assert_not_called()
 
 
 def test_move_and_wheel_axis(adapter):

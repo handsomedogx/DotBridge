@@ -41,6 +41,13 @@ _PROPS = (
     "SelectionItemIsSelected",
     "ExpandCollapseExpandCollapseState",
 )
+_FOCUS_PROPS = (
+    "RuntimeId",
+    "ProcessId",
+    "ControlType",
+    "IsEnabled",
+    "HasKeyboardFocus",
+)
 _ERRORS = (OSError, comtypes.COMError, ctypes.ArgumentError, ValueError, TypeError)
 _MAX_NODES = 600
 _MAX_VISITED = 4000
@@ -63,6 +70,35 @@ def _apartment():
 
 def _property(item, key):
     return item.GetCachedPropertyValue(getattr(UI, "UIA_" + key + "PropertyId"))
+
+
+def _runtime_id(item):
+    runtime = _property(item, "RuntimeId")
+    if not isinstance(runtime, (tuple, list)):
+        runtime = item.GetRuntimeId()
+    if not runtime:
+        raise ValueError("element_changed")
+    return tuple(runtime)
+
+
+def _focused_id():
+    # Never sample text, values or descendants while tracking input focus.
+    uia = comtypes.client.CreateObject(UI.CUIAutomation8, interface=UI.IUIAutomation2)
+    uia.ConnectionTimeout = 150
+    uia.TransactionTimeout = 200
+    cache = uia.CreateCacheRequest()
+    cache.TreeScope = UI.TreeScope_Element
+    for key in _FOCUS_PROPS:
+        cache.AddProperty(getattr(UI, "UIA_" + key + "PropertyId"))
+    item = uia.GetFocusedElementBuildCache(cache)
+    if (
+        not item
+        or not item.CachedProcessId
+        or not item.CachedHasKeyboardFocus
+        or not item.CachedIsEnabled
+    ):
+        return None
+    return item.CachedProcessId, item.CachedControlType, _runtime_id(item)
 
 
 def _string(value, limit=2048):
@@ -97,13 +133,10 @@ def _node(item, focus, parent, region):
     }
     name = "" if secret else _string(item.CachedName)
     role = _string(item.CachedAriaRole, 64)
-    runtime = _property(item, "RuntimeId")
-    if not isinstance(runtime, (tuple, list)):
-        runtime = item.GetRuntimeId()
     token = (
         focus.hwnd,
         focus.pid,
-        tuple(runtime),
+        _runtime_id(item),
         kind,
         rect.left,
         rect.top,
@@ -234,6 +267,20 @@ def _pattern(item, name):
 
 
 class Automation:
+    supports_element_final_check = True
+
+    def keyboard_focus(self, focus):
+        if not focus or self.focus() != focus:
+            return None
+        try:
+            with _apartment(), self._physical_pixels():
+                focused = _focused_id()
+                if focused is not None and self.focus() == focus:
+                    return "uia", focus.hwnd, focus.pid, focus.child, *focused
+        except _ERRORS:
+            return None
+        return None
+
     def accessibility(self, focus, region):
         fallback = {"status": "unavailable", "window": "", "nodes": []}
         if not focus or self.focus() != focus:
@@ -245,19 +292,32 @@ class Automation:
         except _ERRORS:
             return fallback
 
-    def element(self, focus, node, action, value):
-        if not focus or self.focus() != focus:
+    def element(self, focus, node, action, value, final_check=None):
+        # A precise UIA target belongs to its window, not the previously
+        # focused child. Pin the current child for the duration of relocation.
+        current = self.focus()
+        if (
+            not focus
+            or not current
+            or (current.hwnd, current.pid, current.rect)
+            != (focus.hwnd, focus.pid, focus.rect)
+        ):
             raise ValueError("focus_changed")
         with _apartment(), self._physical_pixels():
             try:
-                self._act(focus, node, action, value)
-            except (comtypes.COMError, ctypes.ArgumentError, TypeError):
+                self._act(current, node, action, value, final_check)
+            except comtypes.COMError as exc:
+                if (exc.hresult & 0xFFFFFFFF) in (0x80040200, 0x80040201):
+                    raise ValueError("element_changed") from None
+                raise OSError("element_provider_failed") from None
+            except (ctypes.ArgumentError, TypeError):
                 raise OSError("element_provider_failed") from None
 
-    def _act(self, focus, node, action, value):
+    def _act(self, focus, node, action, value, final_check=None):
         item, current = _walk(focus, node["bounds"], node)
         if (
-            current["bounds"] != node["bounds"]
+            current["id"] != node["id"]
+            or current["bounds"] != node["bounds"]
             or current["url"] != node["url"]
             or current["text"] != node["text"]
             or action not in current["actions"]
@@ -267,38 +327,64 @@ class Automation:
             or not item.CurrentIsEnabled
         ):
             raise ValueError("element_changed")
-        match action:
-            case "click":
-                b = current["bounds"]
-                x, y = b["x"] + b["width"] // 2, b["y"] + b["height"] // 2
-                # Hit-test the visible centre; never send a click through an overlay.
-                uia = comtypes.client.CreateObject(
-                    UI.CUIAutomation8, interface=UI.IUIAutomation
-                )
-                hit = uia.ElementFromPoint(UI.tagPOINT(x, y))
-                for _ in range(12):
-                    if not hit:
-                        break
-                    if uia.CompareElements(item, hit):
-                        if self.focus() != focus:
-                            break
-                        self.click(x, y, "left", 1)
-                        return
-                    hit = uia.ControlViewWalker.GetParentElement(hit)
+        b = current["bounds"]
+        x, y = b["x"] + b["width"] // 2, b["y"] + b["height"] // 2
+        patterns = {
+            "invoke": ("Invoke", "Invoke"),
+            "toggle": ("Toggle", "Toggle"),
+            "select": ("SelectionItem", "Select"),
+            "expand": ("ExpandCollapse", "Expand"),
+            "collapse": ("ExpandCollapse", "Collapse"),
+            "set_value": ("Value", "SetValue"),
+        }
+        if action in patterns:
+            pattern_name, method = patterns[action]
+            call = getattr(_pattern(item, pattern_name), method)
+        elif action == "focus":
+            call = item.SetFocus
+        elif action != "click":
+            raise ValueError("unsupported_element_action")
+
+        # A provider can still invoke a covered button. Require its visible
+        # centre (possibly a label child) to resolve back to the same control.
+        uia = comtypes.client.CreateObject(
+            UI.CUIAutomation8, interface=UI.IUIAutomation2
+        )
+        uia.ConnectionTimeout = 650
+        uia.TransactionTimeout = 1500
+        hit = uia.ElementFromPoint(UI.tagPOINT(x, y))
+        for _ in range(12):
+            if not hit:
                 raise ValueError("element_occluded")
-            case "focus":
-                item.SetFocus()
-            case "invoke":
-                _pattern(item, "Invoke").Invoke()
-            case "toggle":
-                _pattern(item, "Toggle").Toggle()
-            case "select":
-                _pattern(item, "SelectionItem").Select()
-            case "expand":
-                _pattern(item, "ExpandCollapse").Expand()
-            case "collapse":
-                _pattern(item, "ExpandCollapse").Collapse()
-            case "set_value":
-                _pattern(item, "Value").SetValue(value)
-            case _:
-                raise ValueError("unsupported_element_action")
+            if uia.CompareElements(item, hit):
+                break
+            hit = uia.ControlViewWalker.GetParentElement(hit)
+        else:
+            raise ValueError("element_occluded")
+
+        # Recheck the uncut rectangle. The previous bounds can be clipped to a
+        # viewport or monitor, hiding a size change at the opposite edge.
+        original, now = item.CachedBoundingRectangle, item.CurrentBoundingRectangle
+        if (
+            any(
+                getattr(original, k) != getattr(now, k)
+                for k in ("left", "top", "right", "bottom")
+            )
+            or tuple(item.GetRuntimeId()) != _runtime_id(item)
+            or item.CurrentIsOffscreen
+            or item.CurrentIsPassword
+            or not item.CurrentIsEnabled
+        ):
+            raise ValueError("element_changed")
+        if not self.target_visible(focus, x, y):
+            raise ValueError("element_occluded")
+        if final_check is not None and final_check() is False:
+            raise ValueError("element_changed")
+        if self.focus() != focus:
+            raise ValueError("focus_changed")
+        if action == "click":
+            self.click(x, y, "left", 1)
+        elif action == "set_value":
+            call(value)
+        else:
+            call()
