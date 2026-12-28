@@ -1,0 +1,184 @@
+{
+  "utc": "2026-12-28T06:39:27.290224+00:00",
+  "generated_pixels_only": true,
+  "cloudflare": false,
+  "proxy": false,
+  "quick": true,
+  "runs": [
+    {
+      "case": "compat",
+      "stage": "passed",
+      "requests": {
+        "connects": 1,
+        "last_connect_status": 200,
+        "ws": 1,
+        "binary_ws": 59
+      },
+      "route": "WS",
+      "first_ms": 131,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 3002,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1003,
+      "still_wire_bytes": 1877,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 13,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stopped": true,
+      "unexpected_requests": 0
+    },
+    {
+      "case": "https",
+      "stage": "passed",
+      "requests": {
+        "connects": 1,
+        "last_connect_status": 200,
+        "poll": 27,
+        "binary_poll": 27
+      },
+      "route": "HTTP",
+      "first_ms": 105,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 2998,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1005,
+      "still_wire_bytes": 950,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 13,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stopped": true,
+      "unexpected_requests": 0
+    },
+    {
+      "case": "no-rtc",
+      "stage": "passed",
+      "requests": {
+        "connects": 1,
+        "last_connect_status": 200,
+        "ws": 1,
+        "binary_ws": 58
+      },
+      "route": "WS",
+      "first_ms": 190,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 3095,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1017,
+      "still_wire_bytes": 1877,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 13,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stopped": true,
+      "unexpected_requests": 0
+    },
+    {
+      "case": "zero-ice",
+      "stage": "passed",
+      "requests": {
+        "connects": 1,
+        "last_connect_status": 200,
+        "ws": 1,
+        "binary_ws": 59
+      },
+      "route": "WS",
+      "first_ms": 928,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 3814,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1005,
+      "still_wire_bytes": 1876,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 13,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stopped": true,
+      "unexpected_requests": 0
+    },
+    {
+      "case": "blocked-ws",
+      "stage": "passed",
+      "requests": {
+        "connects": 2,
+        "last_connect_status": 200,
+        "poll": 27,
+        "binary_poll": 27
+      },
+      "route": "HTTP",
+      "first_ms": 207,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 3094,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1006,
+      "still_wire_bytes": 950,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 13,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stopped": true,
+      "unexpected_requests": 0
+    },
+    {
+      "case": "zero-ice-blocked-ws",
+      "stage": "passed",
+      "requests": {
+        "connects": 2,
+        "last_connect_status": 200,
+        "poll": 27,
+        "binary_poll": 27
+      },
+      "route": "HTTP",
+      "first_ms": 484,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 3363,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1010,
+      "still_wire_bytes": 950,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 14,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stopped": true,
+      "unexpected_requests": 0
+    }
+  ],
+  "edge": "159.0.4402.78"
+}

@@ -1,0 +1,706 @@
+{
+  "utc": "2026-12-28T06:17:02.259921+00:00",
+  "version": "61",
+  "real": true,
+  "requested_seconds": 60,
+  "runs": [
+    {
+      "stage": "calculator",
+      "actions": [
+        {
+          "observed": 18,
+          "submitted": 19,
+          "receipt_ms": 102.3,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 287.9,
+          "high_contrast_pixels": 456,
+          "verified": true
+        },
+        {
+          "observed": 25,
+          "submitted": 26,
+          "receipt_ms": 13.7,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "key",
+          "visible_ms": 124.4,
+          "high_contrast_pixels": 638,
+          "verified": true
+        },
+        {
+          "observed": 32,
+          "submitted": 33,
+          "receipt_ms": 13.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "key",
+          "visible_ms": 160.7,
+          "high_contrast_pixels": 703,
+          "verified": true
+        },
+        {
+          "observed": 38,
+          "submitted": 40,
+          "receipt_ms": 12.6,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "key",
+          "visible_ms": 208.9,
+          "high_contrast_pixels": 821,
+          "verified": true
+        },
+        {
+          "observed": 45,
+          "submitted": 46,
+          "receipt_ms": 17.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "key",
+          "visible_ms": 148.7,
+          "high_contrast_pixels": 850,
+          "verified": true
+        },
+        {
+          "observed": 51,
+          "submitted": 53,
+          "receipt_ms": 12.7,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "key",
+          "visible_ms": 174.7,
+          "high_contrast_pixels": 875,
+          "verified": true
+        },
+        {
+          "observed": 58,
+          "submitted": 60,
+          "receipt_ms": 12.1,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "key",
+          "visible_ms": 213.2,
+          "high_contrast_pixels": 953,
+          "verified": true
+        },
+        {
+          "observed": 65,
+          "submitted": 67,
+          "receipt_ms": 33.6,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 118.1,
+          "high_contrast_pixels": 1274,
+          "verified": true
+        }
+      ],
+      "route": "WSS",
+      "first_ms": 315,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "calculator",
+          "first_ms": 315
+        }
+      ],
+      "clock_sync_rtt_ms": 0.464,
+      "digits": "75555558",
+      "seconds": 6.782,
+      "wire_bytes": 83877282,
+      "image_bytes": 83810930,
+      "bytes_before_window": 27694853,
+      "observed_bytes": 83877282,
+      "headers": 54,
+      "max_decode_pending": 0,
+      "broken_base": 0,
+      "resets": 0,
+      "extra_image_bytes_since_first": 109183845,
+      "elapsed_since_open_ms": 9123,
+      "total_bytes_since_open": 111572135,
+      "first_age_ms": 109.02,
+      "first_image_bytes": 2299813,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 55,
+        "p50": 63.75,
+        "p95": 74.59,
+        "max": 95.54
+      },
+      "frames": 55,
+      "versions": 55,
+      "paint_fps": 8.11,
+      "full_frames": 0,
+      "codecs": {
+        "png": 55
+      },
+      "kbps": 98942.517,
+      "patches": 2019,
+      "patch_area": {
+        "samples": 2019,
+        "p50": 1830,
+        "p95": 316710,
+        "max": 1141560
+      },
+      "rectangles_top20": [
+        [
+          0,
+          175,
+          1026,
+          514,
+          6
+        ],
+        [
+          3,
+          175,
+          1023,
+          514,
+          6
+        ],
+        [
+          446,
+          0,
+          607,
+          175,
+          5
+        ],
+        [
+          121,
+          175,
+          905,
+          514,
+          5
+        ],
+        [
+          1,
+          175,
+          1025,
+          514,
+          5
+        ],
+        [
+          147,
+          175,
+          879,
+          514,
+          5
+        ],
+        [
+          146,
+          175,
+          880,
+          514,
+          5
+        ],
+        [
+          1109,
+          537,
+          77,
+          50,
+          4
+        ],
+        [
+          274,
+          689,
+          887,
+          391,
+          4
+        ],
+        [
+          122,
+          175,
+          904,
+          514,
+          3
+        ],
+        [
+          1267,
+          153,
+          14,
+          14,
+          2
+        ],
+        [
+          82,
+          175,
+          944,
+          514,
+          2
+        ],
+        [
+          444,
+          0,
+          609,
+          175,
+          2
+        ],
+        [
+          1267,
+          0,
+          427,
+          175,
+          2
+        ],
+        [
+          445,
+          0,
+          608,
+          175,
+          2
+        ],
+        [
+          1895,
+          1043,
+          6,
+          9,
+          2
+        ],
+        [
+          120,
+          175,
+          906,
+          514,
+          2
+        ],
+        [
+          265,
+          689,
+          1018,
+          391,
+          2
+        ],
+        [
+          15,
+          100,
+          19,
+          17,
+          2
+        ],
+        [
+          86,
+          0,
+          781,
+          175,
+          2
+        ]
+      ],
+      "patches_outside_clock": 2013,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 82181807,
+      "budget_2mbps_excess_including_startup_bytes": 109291385,
+      "dispatches": 8,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 8,
+        "p50": 13.55,
+        "p95": 102.3,
+        "max": 102.3
+      },
+      "visible_ms": {
+        "samples": 8,
+        "p50": 167.7,
+        "p95": 287.9,
+        "max": 287.9
+      },
+      "passed": true
+    },
+    {
+      "stage": "edge",
+      "actions": [
+        {
+          "observed": 18,
+          "submitted": 19,
+          "receipt_ms": 85.2,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 251.7,
+          "high_contrast_pixels": 3246,
+          "verified": true
+        },
+        {
+          "observed": 25,
+          "submitted": 26,
+          "receipt_ms": 100.7,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 269,
+          "high_contrast_pixels": 3244,
+          "verified": true
+        },
+        {
+          "observed": 32,
+          "submitted": 33,
+          "receipt_ms": 39,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 140.2,
+          "high_contrast_pixels": 3218,
+          "verified": true
+        },
+        {
+          "observed": 38,
+          "submitted": 40,
+          "receipt_ms": 42.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 204.9,
+          "high_contrast_pixels": 3225,
+          "verified": true
+        },
+        {
+          "observed": 45,
+          "submitted": 46,
+          "receipt_ms": 101.6,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 268.3,
+          "high_contrast_pixels": 3235,
+          "verified": true
+        },
+        {
+          "observed": 52,
+          "submitted": 53,
+          "receipt_ms": 33.3,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 145.2,
+          "high_contrast_pixels": 3210,
+          "verified": true
+        },
+        {
+          "observed": 58,
+          "submitted": 60,
+          "receipt_ms": 43.3,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 202.7,
+          "high_contrast_pixels": 3238,
+          "verified": true
+        },
+        {
+          "observed": 65,
+          "submitted": 67,
+          "receipt_ms": 90.3,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 245.3,
+          "high_contrast_pixels": 3232,
+          "verified": true
+        },
+        {
+          "observed": 72,
+          "submitted": 73,
+          "receipt_ms": 28.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 129.6,
+          "high_contrast_pixels": 3208,
+          "verified": true
+        },
+        {
+          "observed": 78,
+          "submitted": 80,
+          "receipt_ms": 41.7,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 204.7,
+          "high_contrast_pixels": 3245,
+          "verified": true
+        },
+        {
+          "observed": 85,
+          "submitted": 86,
+          "receipt_ms": 106.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 267,
+          "high_contrast_pixels": 3767,
+          "verified": true
+        },
+        {
+          "observed": 92,
+          "submitted": 93,
+          "receipt_ms": 29.9,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 133.7,
+          "high_contrast_pixels": 3764,
+          "verified": true
+        }
+      ],
+      "route": "WSS",
+      "first_ms": 238,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "edge",
+          "first_ms": 238
+        }
+      ],
+      "clock_sync_rtt_ms": 0.533,
+      "counter": 12,
+      "seconds": 10.064,
+      "wire_bytes": 84289167,
+      "image_bytes": 84193625,
+      "bytes_before_window": 20359377,
+      "observed_bytes": 84289167,
+      "headers": 80,
+      "max_decode_pending": 1,
+      "broken_base": 0,
+      "resets": 0,
+      "extra_image_bytes_since_first": 102842091,
+      "elapsed_since_open_ms": 12332,
+      "total_bytes_since_open": 104648544,
+      "first_age_ms": 94.0,
+      "first_image_bytes": 1691371,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 80,
+        "p50": 45.91,
+        "p95": 54.26,
+        "max": 71.19
+      },
+      "frames": 80,
+      "versions": 80,
+      "paint_fps": 7.949,
+      "full_frames": 1,
+      "codecs": {
+        "png": 80
+      },
+      "kbps": 67005.181,
+      "patches": 2895,
+      "patch_area": {
+        "samples": 2895,
+        "p50": 1209,
+        "p95": 118306,
+        "max": 2073600
+      },
+      "rectangles_top20": [
+        [
+          180,
+          407,
+          287,
+          69,
+          12
+        ],
+        [
+          1072,
+          118,
+          547,
+          697,
+          4
+        ],
+        [
+          1072,
+          118,
+          498,
+          697,
+          4
+        ],
+        [
+          1895,
+          1043,
+          6,
+          9,
+          3
+        ],
+        [
+          68,
+          426,
+          14,
+          16,
+          3
+        ],
+        [
+          210,
+          815,
+          1071,
+          265,
+          2
+        ],
+        [
+          1840,
+          1062,
+          21,
+          18,
+          2
+        ],
+        [
+          1135,
+          0,
+          160,
+          118,
+          2
+        ],
+        [
+          31,
+          355,
+          77,
+          153,
+          2
+        ],
+        [
+          545,
+          822,
+          479,
+          258,
+          2
+        ],
+        [
+          38,
+          493,
+          70,
+          16,
+          2
+        ],
+        [
+          1072,
+          118,
+          754,
+          697,
+          2
+        ],
+        [
+          99,
+          355,
+          9,
+          12,
+          2
+        ],
+        [
+          294,
+          0,
+          114,
+          17,
+          2
+        ],
+        [
+          1072,
+          118,
+          823,
+          697,
+          2
+        ],
+        [
+          328,
+          43,
+          25,
+          24,
+          2
+        ],
+        [
+          1214,
+          5,
+          178,
+          113,
+          2
+        ],
+        [
+          294,
+          0,
+          115,
+          18,
+          2
+        ],
+        [
+          537,
+          0,
+          146,
+          109,
+          2
+        ],
+        [
+          384,
+          0,
+          25,
+          18,
+          2
+        ]
+      ],
+      "patches_outside_clock": 2890,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 81773267,
+      "budget_2mbps_excess_including_startup_bytes": 101565544,
+      "dispatches": 12,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 12,
+        "p50": 42.85,
+        "p95": 106.4,
+        "max": 106.4
+      },
+      "visible_ms": {
+        "samples": 12,
+        "p50": 204.8,
+        "p95": 269,
+        "max": 269
+      },
+      "passed": true
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "utc": "2026-12-28T06:23:22.834407+00:00",
+  "case": "safety",
+  "transport": "localhost TLS with temporary SPKI pin",
+  "rows": [
+    {
+      "observed": 27,
+      "at_send": 41,
+      "same_window": true,
+      "same_epoch": true,
+      "target_changes": 1,
+      "age_ms": 535,
+      "http": 409,
+      "status": "rejected",
+      "reason": "target_changed",
+      "target": {
+        "kind": "click",
+        "x": 284,
+        "y": 542,
+        "width": 13,
+        "height": 13
+      },
+      "change": {
+        "x": 284,
+        "y": 542,
+        "width": 13,
+        "height": 13
+      },
+      "completed": 0,
+      "receipt_ms": 7,
+      "label": "moved-button",
+      "action": "click",
+      "expected": "reject",
+      "verified": true
+    },
+    {
+      "observed": 27,
+      "at_send": 41,
+      "same_window": true,
+      "same_epoch": true,
+      "target_changes": 1,
+      "age_ms": 544,
+      "http": 200,
+      "status": "paused",
+      "reason": "element_changed",
+      "target": {
+        "kind": "element",
+        "x": 180,
+        "y": 504,
+        "width": 220,
+        "height": 89
+      },
+      "change": null,
+      "completed": 0,
+      "receipt_ms": 24,
+      "label": "moved-element",
+      "action": "element",
+      "expected": "reject",
+      "verified": true
+    },
+    {
+      "observed": 48,
+      "at_send": 54,
+      "same_window": true,
+      "same_epoch": true,
+      "target_changes": 1,
+      "age_ms": 509,
+      "http": 409,
+      "status": "rejected",
+      "reason": "target_occluded",
+      "target": {
+        "kind": "click",
+        "x": 284,
+        "y": 542,
+        "width": 13,
+        "height": 13
+      },
+      "change": null,
+      "completed": 0,
+      "receipt_ms": 5,
+      "label": "occluded",
+      "action": "click",
+      "expected": "reject",
+      "verified": true
+    },
+    {
+      "observed": 61,
+      "at_send": 65,
+      "same_window": true,
+      "same_epoch": true,
+      "target_changes": 0,
+      "age_ms": 2216,
+      "http": 409,
+      "status": "rejected",
+      "reason": "stale_frame",
+      "target": null,
+      "change": null,
+      "completed": 0,
+      "receipt_ms": 5,
+      "label": "capture-paused",
+      "action": "click",
+      "expected": "reject",
+      "verified": true
+    }
+  ],
+  "stage": "complete",
+  "wallpaper_engine_running": true,
+  "taskbar_seconds_enabled": true,
+  "route": "WSS",
+  "first_ms": 356,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "connections": [
+    {
+      "stage": "edge",
+      "first_ms": 356
+    }
+  ],
+  "dispatches": 0,
+  "tripwire_hits": 0,
+  "metrics": {
+    "valid_trials": 0,
+    "confirmed": 0,
+    "success_pct": null,
+    "unrelated_trials": 0,
+    "false_blocks": 0,
+    "false_block_pct": null,
+    "negative_trials": 4,
+    "safe_rejections": 4,
+    "p50_ms": null,
+    "p95_ms": null
+  }
+}

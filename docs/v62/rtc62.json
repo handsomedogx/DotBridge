@@ -1,0 +1,112 @@
+[
+  {
+    "cloudflare": false,
+    "relay": false,
+    "stage": "passed",
+    "http_status": 200,
+    "offer_status": 200,
+    "first_paint_ms": 1829,
+    "first_png_bytes": 55833,
+    "selected_candidates": [
+      "prflx",
+      "host"
+    ],
+    "timer_delta_png_bytes": 1557,
+    "click_to_paint_ms": [
+      145,
+      147,
+      147,
+      155,
+      146,
+      149,
+      148,
+      144,
+      147,
+      148,
+      148,
+      147,
+      130,
+      145,
+      149,
+      147,
+      144,
+      147,
+      142,
+      151
+    ],
+    "p50_ms": 147,
+    "p95_ms": 151,
+    "click_png_bytes": 35062,
+    "command_with_independent_delta": true,
+    "base_mismatch_full_recovery": true,
+    "layout_and_dpi_full_recovery": [
+      "800x450 @96",
+      "1440x540 @96+120",
+      "1440x540 @96+144"
+    ],
+    "stale_ms": 1783,
+    "stale_with_live_pong_and_http_409": true,
+    "negative_click_physical": [
+      -468,
+      -36
+    ],
+    "lost_reply_receipt_recovered_clicks_after_reconnect": 1,
+    "automatic_tree_reads": 0,
+    "capture_closed_after_stop": true
+  },
+  {
+    "cloudflare": false,
+    "relay": true,
+    "stage": "passed",
+    "http_status": 200,
+    "offer_status": 200,
+    "first_paint_ms": 700,
+    "first_png_bytes": 55833,
+    "selected_candidates": [
+      "relay",
+      "relay"
+    ],
+    "timer_delta_png_bytes": 1557,
+    "click_to_paint_ms": [
+      145,
+      147,
+      148,
+      130,
+      146,
+      149,
+      148,
+      150,
+      148,
+      148,
+      143,
+      143,
+      146,
+      149,
+      147,
+      149,
+      148,
+      139,
+      140,
+      144
+    ],
+    "p50_ms": 147,
+    "p95_ms": 149,
+    "click_png_bytes": 35062,
+    "command_with_independent_delta": true,
+    "base_mismatch_full_recovery": true,
+    "layout_and_dpi_full_recovery": [
+      "800x450 @96",
+      "1440x540 @96+120",
+      "1440x540 @96+144"
+    ],
+    "stale_ms": 1883,
+    "stale_with_live_pong_and_http_409": true,
+    "negative_click_physical": [
+      -468,
+      -36
+    ],
+    "lost_reply_receipt_recovered_clicks_after_reconnect": 1,
+    "automatic_tree_reads": 0,
+    "capture_closed_after_stop": true
+  }
+]

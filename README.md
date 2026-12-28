@@ -1,6 +1,22 @@
-# DotBridge V6.1 · Windows 实时工作台
+# DotBridge V6.2 · 低带宽 Windows 实时工作台
 
-从 V4 的 `4739c35` 建立的独立实验分支 `feature/change-driven-screen`。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。只在主动读取控件或校验明确的 `expect` 时访问 Windows UI Automation。无需浏览器扩展。
+在 V6.1 的 `e62aeeb` 上增量开发，分支为 `feature/adaptive-screen-v6.2`。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。UI Automation 按需提供控件树、目标和焦点校验。无需浏览器扩展。
+
+[V6.2 本机对照验收与异网复验清单](docs/v62/acceptance.md)
+
+## 画面模式
+
+登录后在工具栏选择画面模式。切换时会重新协商画面并建立新基准，已提交的操作不会重放。服务端在 [PROFILES](app/core/adaptive.py) 设置目标值，实际速率随链路、图像和解码负载变化。
+
+| 模式 | 目标帧率 | 目标上传预算 |
+| --- | ---: | ---: |
+| AI 节流（默认） | 8 FPS | 2 Mbps |
+| 平衡 | 15 FPS | 4 Mbps |
+| 流畅 | 30 FPS | 8 Mbps |
+
+大范围持续运动且没有输入时，背景更新最多约 2 FPS。输入后优先发送最新结果。小字和小变化优先无损 PNG，连续大画面在双方支持时可使用独立 H.264 关键帧，其他浏览器可用 WebP 或 PNG。画面停止变化后自动用原始像素补清。需要立刻核对小字时可框选高清观察。
+
+连接诊断分开显示控制连接、画面通道、捕获和已显示画面的状态。静止时画面年龄可以持续增加，捕获仍须持续推进。目标窗口、实际命中、目标原始像素、屏幕布局和映射版本都在本机校验。
 
 [目标校验与实测](docs/target-validation.md) · [兼容模式实测](docs/compatibility.md) · [两阶段实测报告](docs/acceptance.md) · [画面协议](docs/protocol.md) · [参数模板](.env.example)
 
@@ -10,7 +26,7 @@
 
 默认自动模式优先尝试 WebRTC。浏览器缺少 WebRTC 或收集到零个 ICE 候选时会转入兼容模式。WebRTC 和可用中继都失败时也可转入兼容模式。手动强制 TURN 仍只测所选协议，便于独立验收。状态栏显示实际的传输路径。兼容模式下，远程画面和控制请求都经过现有 Cloudflare Tunnel，连接本机回环地址时显示 WS 或 HTTP。
 
-已有环境升级请在本工作区执行 `uv pip install -r requirements.txt`，以安装 WebSocket 依赖。服务仍只监听原有端口，无需新凭据或新隧道。
+可继续使用原目录的 `.env` 和 `.venv`。本机 V6.1 的虚拟环境已具备本次验收所用依赖。其他机器如缺少依赖可执行 `uv pip install -r requirements.txt`。运行中的服务会直接读取工作目录的静态文件，切换分支前应先停止该服务。
 
 ## 本机运行
 
