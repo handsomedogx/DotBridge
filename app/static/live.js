@@ -82,11 +82,16 @@ class LiveScreen {
         this.relayRetryAt = Date.now() + 60000;
         return this.lost(link);
       }
-      const reply = await this.api('live/offer', {sdp:pc.localDescription.sdp, route});
+      let reply = await this.api('live/offer', {sdp:pc.localDescription.sdp, route});
       if (this.link !== link) return;
       if (link.relayOnly && !reply.sdp.includes(' typ relay ')) {
         this.relayRetryAt = Date.now() + 60000;
-        return this.lost(link);
+        if (link.forced || !stun.length) return this.lost(link);
+        // The browser already holds a relay allocation. Keep that same peer
+        // restricted to relay, and let the desktop reach it from a STUN address
+        // if a second allocation is unavailable. No input is part of an offer.
+        reply = await this.api('live/offer', {sdp:pc.localDescription.sdp, route:'direct'});
+        if (this.link !== link) return;
       }
       link.id = reply.session_id;
       await pc.setRemoteDescription({type:'answer', sdp:reply.sdp});

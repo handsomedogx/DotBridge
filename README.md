@@ -59,7 +59,7 @@ uv pip install -r requirements-dev.txt
 
 WebRTC 独立协商。配置 `DOTBRIDGE_STUN_URL` 可发现公网映射地址，TURN 使用 `DOTBRIDGE_TURN_URL`、`DOTBRIDGE_TURN_USER`、`DOTBRIDGE_TURN_CREDENTIAL`。临时凭据可另填 `DOTBRIDGE_TURN_EXPIRES_AT`（Unix 秒）。过期后不再发放旧凭据，新连接仍可直连。更换凭据后需重启该测试进程。TURN 凭据只发给独占控制者的浏览器。
 
-`DOTBRIDGE_ICE_POLICY=all` 时工作台先直连，本机地址只收集 host，远程使用 STUN。如果通道中断，或应答后 6 秒仍未连通，客户端重新协商并要求双方只使用 TURN。显式配置 `relay` 时始终强制中继。工作台按已选 ICE 候选对显示路径和协议，另显示数据通道 RTT、帧率、桌面上行速率和本次连接累计字节。悬停可查看候选类型、ICE RTT、统计口径与中继到期时间。没有选中候选对时不推测路径。
+`DOTBRIDGE_ICE_POLICY=all` 时工作台先直连，本机地址只收集 host，远程使用 STUN。如果通道中断，或应答后 6 秒仍未连通，客户端重新协商并尝试 TURN。显式配置 `relay` 时始终强制双方使用中继。工作台按已选 ICE 候选对显示路径和协议，另显示数据通道 RTT、帧率、桌面上行速率和本次连接累计字节。悬停可查看候选类型、ICE RTT、统计口径与中继到期时间。没有选中候选对时不推测路径。
 
 在独立临时工作台中验证回退，可执行 `python -m tools.check_ice`。加 `--public` 使用本工作区的公网 TURN，默认使用回环测试中继。流程会在初次直连后主动断开数据通道，核对自动恢复的全帧和后续补丁。若要模拟首次直连就不可用，可加 `--blocked`，它会从首次信令中移除直连候选。只传输合成画面，不抢占正在运行的工作台租约。
 

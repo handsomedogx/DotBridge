@@ -99,6 +99,19 @@ def run(local=None, blocked=False):
                 else "direct channel closed",
             }
             offers = []
+            answer_counts = []
+
+            def record_answer(res):
+                if res.url.endswith("/api/live/offer") and res.ok:
+                    sdp = res.json()["sdp"]
+                    answer_counts.append(
+                        {
+                            key: sdp.count(f" typ {key}")
+                            for key in ("host", "srflx", "relay")
+                        }
+                    )
+
+            page.on("response", record_answer)
             page.on(
                 "request",
                 lambda req: (
@@ -135,7 +148,15 @@ def run(local=None, blocked=False):
                     25,
                 )
             except TimeoutError:
-                print(json.dumps({"offers": offers, "fallback": "timeout"}))
+                print(
+                    json.dumps(
+                        {
+                            "offers": offers,
+                            "answers": answer_counts,
+                            "fallback": "timeout",
+                        }
+                    )
+                )
                 raise
             report["recovery_ms"] = round(1000 * (time.monotonic() - start))
             assert page.evaluate("frame.base_frame_id === null")
@@ -148,10 +169,17 @@ def run(local=None, blocked=False):
             verify_pixels(page, desktop)
             page.wait_for_timeout(500)
             report["relay"] = selected(page)
-            assert report["relay"]["candidates"] == ["relay", "relay"]
-            assert report["relay"]["public_relays"] == (0 if local else 2), report
-            assert offers == ["host", "relay"] and not desktop.clicks
+            candidates = report["relay"]["candidates"]
+            assert candidates[0] == "relay" and all(candidates)
+            assert report["relay"]["public_relays"] == (
+                0 if local else candidates.count("relay")
+            ), report
+            assert (
+                offers in (["host", "relay"], ["host", "relay", "direct"])
+                and not desktop.clicks
+            )
             report["offers"] = offers
+            report["answers"] = answer_counts
             report["verified_canvas"] = ([] if blocked else ["direct"]) + [
                 "recovered full",
                 "automatic patch",
