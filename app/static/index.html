@@ -42,6 +42,7 @@
       </div>
       <span class="spacer"></span>
       <div id="tools" hidden>
+        <button id="compatMode" aria-pressed="false" hidden><span aria-hidden="true"></span>兼容模式</button>
         <button id="openDiagnostics" class="plain" aria-haspopup="dialog" aria-controls="diagnostics"><svg><use href="#signal"/></svg>连接诊断</button>
         <button id="openWindows" class="plain" aria-haspopup="dialog"><svg><use href="#windows"/></svg>窗口列表</button>
         <button id="openLogs" class="plain" aria-haspopup="dialog"><svg><use href="#history"/></svg>操作日志</button>
@@ -90,7 +91,7 @@
           <span id="gestureMode">直接操作</span>
           <div class="spacer"></div>
           <span id="captureState" role="status" data-state="idle">未连接</span>
-          <div id="streamStats" role="group" aria-label="WebRTC 画面通道统计" hidden>
+          <div id="streamStats" role="group" aria-label="画面通道统计" hidden>
             <span id="streamRoute"></span>
             <span id="streamDelay"></span>
             <span id="streamFps"></span>
@@ -252,6 +253,8 @@
           <label for="connectionMode">画面连接</label>
           <select id="connectionMode" aria-describedby="diagnosticConfig">
             <option value="auto">自动</option>
+            <option value="compat" disabled hidden>兼容模式 · WSS / HTTPS</option>
+            <option value="https" disabled hidden>仅 HTTPS 差分</option>
             <option value="udp">强制 TURN · UDP</option>
             <option value="tcp">强制 TURN · TCP</option>
             <option value="tls">强制 TURN · TLS</option>

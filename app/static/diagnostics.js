@@ -18,7 +18,7 @@ class ConnectionDiagnostics {
       if ($('applyConnection').disabled) return;
       const value = $('connectionMode').value;
       $('diagnosticNotice').textContent = streaming ? '已请求重新连接' : '已预选，下次获取控制权时生效';
-      live.setMode(value);
+      changeConnection(value);
     };
     $('copyDiagnostics').onclick = () => this.copy();
     $('diagnostics').onclose = () => this.clearCopy();
@@ -72,19 +72,25 @@ class ConnectionDiagnostics {
     const select = $('connectionMode');
     const supported = this.available;
     for (const option of select.options) {
-      const disabled = option.value !== 'auto' && !!supported && !supported.includes(option.value);
+      const disabled = isCompatMode(option.value) ? !live.supportsCompat :
+        option.value !== 'auto' && !!supported && !supported.includes(option.value);
       if (option.disabled !== disabled) option.disabled = disabled;
     }
     const apply = $('applyConnection');
-    apply.disabled = pending || !csrf || (streaming && !mine()) ||
-      !!select.selectedOptions[0]?.disabled || typeof live.setMode !== 'function';
+    apply.disabled = !canChangeConnection() || !!select.selectedOptions[0]?.disabled;
     apply.textContent = streaming ? '应用并重连' : '应用设置';
     const config = supported ?
       (supported.length ? '已配置 TURN ' + supported.join(' / ').toUpperCase() : '无有效 TURN 配置') :
       '连接时读取协议配置';
-    const mode = this.mode === 'auto' ? '自动' : '强制 TURN ' + this.mode.toUpperCase();
+    const mode = [...select.options].find(option => option.value === this.mode)?.textContent;
+    const compat = isCompatMode(select.value);
+    const connection = compat ? [
+      isRemote ? '二进制差分画面经 Cloudflare Tunnel 传输' : '二进制差分画面经本机连接传输',
+      select.value === 'https' ? '仅使用 ' + (isRemote ? 'HTTPS' : 'HTTP') :
+        (isRemote ? '优先 WSS，必要时改用 HTTPS' : '优先 WS，必要时改用 HTTP')
+    ] : [this.forced && '服务端仅允许中继', config, turnStatus(undefined, this.expiresAt)];
     $('diagnosticConfig').textContent = [
-      '当前模式 ' + mode, this.forced && '服务端仅允许中继', config, turnStatus(undefined, this.expiresAt),
+      '当前模式 ' + mode, ...connection,
       select.selectedOptions[0]?.disabled && '所选协议不可用，请切换模式'
     ].filter(Boolean).join(' · ');
     $('diagnosticStage').textContent = streaming ? this.stage || '正在连接' : '未连接';
@@ -120,7 +126,7 @@ class ConnectionDiagnostics {
   }
 
   async copy() {
-    const report = ['DotBridge V6 · WebRTC 连接诊断', $('diagnosticConfig').textContent,
+    const report = ['DotBridge V6 · 画面连接诊断', $('diagnosticConfig').textContent,
       $('diagnosticStage').textContent, $('diagnosticFailure').textContent,
       ...this.events.map(item => this.line(item))].filter(Boolean).join('\n');
     const session = csrf;

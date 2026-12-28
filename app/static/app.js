@@ -52,6 +52,31 @@ const live = new LiveScreen($('screen'), $('pointerCanvas'), {
   api, onFrame, onState, onDiagnostics: data => diagnosticsPanel?.update(data)
 });
 
+const compatToggle = $('compatMode');
+const isCompatMode = value => value === 'compat' || value === 'https';
+const canChangeConnection = () => !!csrf && !pending && (!streaming || mine()) &&
+  typeof live.setMode === 'function';
+
+function changeConnection(value) {
+  if (!canChangeConnection() || (isCompatMode(value) && !live.supportsCompat)) return;
+  // Cancel a pending local gesture before replacing the image session. The
+  // receipt and any uncertainty about a prior action must survive reconnects.
+  press = null;
+  stopSelection();
+  live.setMode(value);
+  render();
+}
+
+if (compatToggle && live.supportsCompat) {
+  compatToggle.hidden = false;
+  compatToggle.onclick = () => changeConnection(isCompatMode(live.mode) ? 'auto' : 'compat');
+  for (const option of $('connectionMode').options) {
+    if (!isCompatMode(option.value)) continue;
+    option.hidden = option.disabled = false;
+    if (!isRemote) option.textContent = option.textContent.replace('WSS','WS').replace('HTTPS','HTTP');
+  }
+}
+
 function streamBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
   const units = ['B','KiB','MiB','GiB','TiB'];
@@ -83,25 +108,33 @@ function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, pro
     stats.removeAttribute('title');
     return;
   }
-  // Only a selected pair establishes the route. A configured TURN URL alone says nothing about it.
+  // Compatibility connections never have an ICE pair. For WebRTC, show
+  // only the selected path, never infer a route from the configured servers.
+  const compat = ['WSS','WS','HTTPS','HTTP'].includes(route);
   const knownPair = candidates?.length === 2 && candidates.every(Boolean);
   const mode = !knownPair ? '' : route === 'TURN' ? 'TURN 中继' : route === '直连' ? '直连' : '';
   const transport = route === 'TURN' ? relayProtocol : protocol;
-  $('streamRoute').textContent = mode ?
+  $('streamRoute').textContent = compat ? '兼容 ' + route : mode ?
     [mode, transport?.toUpperCase()].filter(Boolean).join(' ') :
     state === 'connecting' ? '协商中' : '路径未知';
   $('streamDelay').textContent = 'RTT ' + streamDelay(rtt);
   $('streamFps').textContent = (Number.isFinite(fps) ? fps.toFixed(1) : '—') + ' fps';
   $('streamRate').textContent = '↑ ' + streamBytes(bps) + (Number.isFinite(bps) ? '/s' : '');
   $('streamTotal').textContent = '累计 ' + streamBytes(totalBytes);
-  stats.title = [
+  const path = compat ? [
+    ['WSS','HTTPS'].includes(route) ? '二进制差分画面经 Cloudflare Tunnel 传输' : '二进制差分画面经本机连接传输',
+    ['HTTPS','HTTP'].includes(route) ? 'RTT 为请求耗时扣除服务端等待时间的估值，含数据下载' : 'RTT 为画面通道探测往返时间'
+  ] : [
     'ICE 候选（浏览器 / 桌面） ' + (candidates?.map(type => type || '—').join(' / ') || '—'),
     protocol && 'ICE 传输 ' + protocol.toUpperCase(),
     mode && route === 'TURN' && relayProtocol && '浏览器至 TURN ' + relayProtocol.toUpperCase(),
     turnStatus(turnEnabled, turnExpiresAt),
-    'RTT 为画面通道探测往返时间，ICE 往返 ' + streamDelay(iceRtt),
+    'RTT 为画面通道探测往返时间，ICE 往返 ' + streamDelay(iceRtt)
+  ];
+  stats.title = [
+    ...path,
     '↑ 为桌面上行速率，累计为本次连接收到的字节数',
-    '包含画面、指针和健康探测响应，不含网络封装或 HTTPS 流量'
+    '统计画面通道的二进制数据，含指针与健康状态，不含协议开销或操作命令'
   ].filter(Boolean).join('\n');
 }
 
@@ -213,6 +246,14 @@ function render() {
   $('acquire').textContent = mine() ? '续期控制' : '获取控制权';
   $('acquire').disabled = pending || lease === 'busy';
   $('release').disabled = !mine();
+  if (compatToggle && !compatToggle.hidden) {
+    const selected = isCompatMode(live.mode);
+    compatToggle.disabled = !canChangeConnection();
+    compatToggle.setAttribute('aria-pressed', String(selected));
+    compatToggle.title = selected ? '切换回自动连接' :
+      (isRemote ? '通过 Cloudflare Tunnel 连接，优先 WSS，必要时改用 HTTPS' :
+        '通过本机连接，优先 WS，必要时改用 HTTP');
+  }
   expireTree();
   $('readTree').disabled = pending || !valid() || !direct;
   $('resumeInput').hidden = !uncertain;

@@ -206,6 +206,12 @@ aside { gap:12px }
 .bar { height:54px }
 .bar, #console { width:95%; max-width:2240px }
 #tools { display:flex; align-items:center; gap:4px; margin-right:8px }
+#compatMode { height:32px; padding:0 9px; margin-right:5px; font-size:13px }
+#compatMode span { display:flex; align-items:center; width:24px; height:14px; border-radius:9px; padding:2px; background:#626f7c; flex:none }
+#compatMode span::before { content:""; width:10px; height:10px; border-radius:50%; background:var(--fg) }
+#compatMode[aria-pressed=true] { color:var(--mint); border-color:#377766; background:#1c3935 }
+#compatMode[aria-pressed=true] span { background:var(--mint); justify-content:flex-end }
+#compatMode[aria-pressed=true] span::before { background:#0f352e }
 .device strong { font-size:17px }
 .workspace, .execution { display:grid; gap:10px }
 .workspace:has(#inspector[hidden]):has(#manualPanel[hidden]) { grid-template-columns:minmax(0,1fr); grid-template-rows:max(370px, calc(100dvh - 291px)) }
@@ -299,7 +305,7 @@ aside { gap:12px }
 #diagnostics { width:min(94vw,810px); max-height:88dvh }
 .diagnosticBody { padding:16px 18px; display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr) }
 .diagnosticBody .row { flex-wrap:wrap }
-#connectionMode { font-size:14px; min-width:174px }
+#connectionMode { font-size:14px; min-width:min(174px,100%); max-width:100% }
 #diagnosticConfig, #diagnosticCount { font-size:12px; color:var(--dim); overflow-wrap:anywhere }
 #diagnosticStage { color:var(--mint); font-weight:600; overflow-wrap:anywhere }
 #diagnosticFailure { color:var(--red); border-left:3px solid currentColor; padding:5px 10px; background:#2a1f25; font-size:13px; overflow-wrap:anywhere }
@@ -351,13 +357,19 @@ aside { gap:12px }
   #tools { margin-right:0 }
   .receiptHead span { padding:2px 4px }
 }
-@media (max-width:940px) {
-  .bar { flex-wrap:wrap; height:auto; min-height:60px; gap:6px; padding-block:8px }
+@media (max-width:1040px) {
+  .bar { gap:6px }
+  #logout { margin-left:0 }
   .brand { font-size:19px }
+}
+@media (max-width:940px) {
+  .bar { flex-wrap:wrap; height:auto; min-height:60px; padding-block:8px }
+  #tools { order:1; width:100%; flex-wrap:wrap }
+  #compatMode { margin-right:auto }
   .device { flex-wrap:wrap; padding-block:10px; gap:8px }
   #spec { max-width:250px }
   .intro { grid-template-columns:43% 57% }
-  #preview .toolbar, #tools { flex-wrap:wrap }
+  #preview .toolbar { flex-wrap:wrap }
   .workspace { grid-template-columns:minmax(0,1fr) 322px }
   .execution { grid-template-columns:1fr }
   .inspectTabs { gap:12px }
