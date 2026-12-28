@@ -110,11 +110,14 @@
             <canvas id="screen" role="img" aria-label="实时 Windows 桌面，可直接单击、右击、拖拽或滚动"></canvas>
             <canvas id="pointerCanvas" aria-hidden="true"></canvas>
             <span id="marker" hidden></span>
+            <span id="rejectedTarget" hidden></span>
+            <span id="rejectedChange" hidden></span>
             <span id="elementHighlight" hidden></span>
             <span id="selection" hidden></span>
           </div>
         </div>
         <output id="frameNotice" hidden></output>
+        <output id="refusalNotice"></output>
         <div class="foot">
           <span id="details">未收到画面</span>
           <span id="version"></span>
@@ -155,7 +158,7 @@
         <div class="inspectFooter"><output id="treeCount">0 个控件</output><span id="treeHint">Windows UI Automation</span></div>
       </aside>
       <aside id="manualPanel" class="panel actions" aria-label="人工操作" hidden>
-        <div class="toolbar"><h2><svg><use href="#pointer"/></svg>人工操作</h2><span class="muted">点选坐标后执行</span></div>
+        <div class="toolbar"><h2><svg><use href="#pointer"/></svg>人工操作</h2><button class="accent" id="confirmManual" hidden>已核对当前目标</button></div>
           <nav aria-label="动作类型">
             <button data-tab="mouse" aria-pressed="true">鼠标</button>
             <button data-tab="keyboard" aria-pressed="false">键盘</button>
@@ -211,7 +214,7 @@
           <button class="plain" id="example" aria-haspopup="dialog" aria-controls="examples">示例与参数</button>
         </div>
         <textarea id="command" rows="3" autocomplete="off" spellcheck="false" placeholder='{"type":"click","x":800,"y":600}' maxlength="16384" aria-describedby="validation"></textarea>
-        <div class="row"><output id="validation" for="command" aria-live="polite">可填入单个动作或最多 8 步的数组</output><button class="accent" id="confirmFrame" hidden>已核对坐标</button><button class="primary" id="executeCommand" disabled>执行命令<svg><use href="#arrow"/></svg></button></div>
+        <div class="row"><output id="validation" for="command" aria-live="polite">可填入单个动作或最多 8 步的数组</output><button class="accent" id="confirmFrame" hidden>已核对当前目标</button><button class="primary" id="executeCommand" disabled>执行命令<svg><use href="#arrow"/></svg></button></div>
       </section>
         <section id="receipt" class="panel" aria-label="操作回执" aria-live="polite">
           <div class="row receiptHead"><h2><svg><use href="#history"/></svg>操作回执</h2>
@@ -287,7 +290,7 @@
         <button class="danger" data-stop>停止控制</button><button data-close>关闭设置</button>
       </div>
       <div class="settings">
-        <label>批量步骤与预期校验间隔<input id="waitMs" type="number" value="150" min="0" max="1000" required>毫秒</label>
+        <label>批量步骤与预期校验间隔<input id="waitMs" type="number" value="150" min="0" max="1000" step="1" autocomplete="off" required>毫秒</label>
       </div>
       <p>操作完成后，桌面会自动显示变化。填写 expect 时，系统会按需读取控件并核对预期。</p>
     </dialog>

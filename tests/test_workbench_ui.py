@@ -218,3 +218,30 @@ def test_tree_same_window_snapshot_and_foreground_invalidation(page, workbench):
     pw.expect(tree).to_be_empty()
     pw.expect(page.locator("#executeCommand")).to_be_disabled()
     assert not workbench.events
+
+
+def test_tree_basis_is_retained_after_unrelated_paint(page, workbench):
+    original = page.locator("#frameId").text_content()
+    workbench.patches.put(([(2600, 845, Image.new("RGB", (10, 12), "blue"))], None))
+    pw.expect(page.locator("#treeState")).to_have_text("采集快照")
+    page.locator("#treeList .inspectItem").click()
+    page.locator("#elementFill").click()
+    with page.expect_response("**/api/execute") as response:
+        page.locator("#executeCommand").click()
+    assert response.value.request.post_data_json["frame_id"] == original
+    assert response.value.json()["status"] == "sent"
+    assert workbench.events == [("element", "item-1", "invoke")]
+
+
+def test_window_selection_survives_unverifiable_foreground(page, workbench):
+    original = page.locator("#frameId").text_content()
+    page.locator("#openWindows").click()
+    page.locator("#windowList button").filter(has_text="窗口 43").click()
+    workbench.focus = lambda: None
+    pw.expect(page.locator("#frameId")).not_to_have_text(original)
+    pw.expect(page.locator("#picture")).to_have_attribute("aria-disabled", "true")
+    with page.expect_response("**/api/execute") as response:
+        page.locator("#executeCommand").click()
+    assert response.value.request.post_data_json["frame_id"] == original
+    assert response.value.json()["status"] == "sent"
+    assert workbench.events == [("switch", 43)]

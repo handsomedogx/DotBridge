@@ -108,7 +108,11 @@ select { font-size: 13px; color: #c7d1dc; background: #1c232b; padding: 0 6px }
 #receiptDetail summary { cursor:pointer; color:var(--dim); font-size:12px }
 #receiptDetail summary:hover { color:var(--mint) }
 #receiptDetail[open] summary { margin-bottom:6px }
-#confirmFrame, #resumeInput { height:30px; font-size:12px; padding:0 8px }
+#confirmFrame, #confirmManual, #resumeInput { height:30px; font-size:12px; padding:0 8px }
+#rejectedTarget, #rejectedChange { position:absolute; pointer-events:none; border:2px solid var(--red); background:#ee585a25; box-shadow:0 0 0 1px #381020,0 0 0 2px #ffd4cb }
+#rejectedChange { border:1px dashed #ffd484; background:#ffbc3044; box-shadow:none }
+#refusalNotice { display:none }
+#preview:fullscreen #refusalNotice:not(:empty) { display:block; position:absolute; inset:auto 16px 54px; padding:9px; border:1px solid var(--red); border-radius:6px; background:#271820ed; color:#ffd4cb; text-align:center; pointer-events:none; font-size:13px }
 #resumeInput { margin-bottom:4px }
 #inspector #closeTree { font-size:20px; padding:0 3px; line-height:1 }
 #inspector #closeTree:hover { color:var(--mint) }

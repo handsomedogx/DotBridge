@@ -26,9 +26,9 @@ function element(tag, text, className = '') {
   item.className = className;
   return item;
 }
-function fillCommand(action) {
+function fillCommand(action, basis) {
   $('command').value = JSON.stringify(action);
-  bindCommand();
+  bindCommand(basis);
   $('command').focus({preventScroll:true});
   feedback('命令已填入，核对参数后执行');
 }
@@ -178,7 +178,7 @@ function selectNode(node, row) {
     fill.onclick = () => {
       const action = {type:'element',element_id:node.id,action:select.value};
       if (select.value === 'set_value') action.value = '';
-      fillCommand(action);
+      fillCommand(action, observationRef(frame.tree.source));
     };
     bar.append(select,fill);
   } else bar.append(element('span','仅可观察','muted'));
@@ -327,15 +327,16 @@ for (const button of all('[data-stop]')) button.onclick = () => {
   control('stop');
 };
 $('openLogs').onclick = () => { $('activity').showModal(); logs().catch(report); };
-$('openSettings').onclick = () => $('settings').showModal();
+$('openSettings').onclick = () => { initializeWait(); $('settings').showModal(); };
 $('windowsDialog').onclose = () => $('windowList').replaceChildren();
 $('openWindows').onclick = () => run(async current => {
+  const basis = observationRef();
   $('windowsDialog').showModal();
   $('windowHint').textContent = '正在读取窗口列表…';
   try {
     const {windows} = await api('windows');
     if (!current() || !$('windowsDialog').open || !mine()) return;
-    $('windowHint').textContent = windows.length ? (valid() ? '选择目标窗口填入命令，确认后点击执行。' : '请等待画面同步后再切换窗口。') : '暂无可切换窗口';
+    $('windowHint').textContent = windows.length ? (valid(true) ? '选择目标窗口填入命令，确认后点击执行。' : '请等待画面同步后再切换窗口。') : '暂无可切换窗口';
     $('windowList').replaceChildren(...windows.map(w => {
       const li = document.createElement('li');
       const choose = element('button','','pickWindow');
@@ -344,7 +345,7 @@ $('openWindows').onclick = () => run(async current => {
       choose.onclick = () => {
         $('windowsDialog').close();
         setMode(true);
-        fillCommand({type:'window',window_id:w.window_id});
+        fillCommand({type:'window',window_id:w.window_id},basis);
       };
       li.append(choose);
       return li;

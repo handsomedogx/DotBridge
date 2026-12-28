@@ -80,9 +80,10 @@ function checkStep(a, prefix, batch) {
   }
 }
 
-let commandReady = false, commandFrame = null;
-function bindCommand() {
-  commandFrame = frame?.frame_id;
+let commandReady = false, commandFrame = null, windowCommand = false;
+function bindCommand(basis = observationRef()) {
+  commandFrame = basis;
+  clearRejection();
   checkCommand();
 }
 function parseCommand() {
@@ -104,6 +105,7 @@ function parseCommand() {
 function checkCommand() {
   if (!csrf && $('examples').open) $('examples').close();
   commandReady = false;
+  windowCommand = false;
   $('confirmFrame').hidden = true;
   const label = $('validation');
   label.className = '';
@@ -111,23 +113,52 @@ function checkCommand() {
   else {
     try {
       const steps = parseCommand();
+      windowCommand = steps.length === 1 && steps[0].type === 'window';
       label.textContent = steps.length === 1 ? labels[steps[0].type] : steps.length + ' 个动作 · 逐步校验';
-      if (steps.some(step => 'x' in step) && frame.frame_id !== commandFrame) {
-        label.textContent = '画面已更新，请核对坐标';
+      if (commandFrame?.partial) {
+        label.textContent = '已部分执行，请用剩余步骤替换原命令';
+      } else if (windowCommand && (commandFrame?.generation !== generation || commandFrame?.rejected === 'window_changed')) {
+        label.textContent = '请从窗口列表重新选择';
+      } else if (steps.some(step => step.type === 'element') &&
+                 ['element_changed','element_occluded'].includes(commandFrame?.rejected)) {
+        label.textContent = '请刷新控件树并重新选择';
+      } else if (needsReview(commandFrame)) {
+        label.textContent = commandFrame?.rejected ? '请核对目标' : '操作依据已失效';
         $('confirmFrame').hidden = false;
-      } else commandReady = true;
+        $('confirmFrame').disabled = pending || !valid(windowCommand);
+      } else {
+        commandReady = true;
+        label.textContent += ' · 依据帧 ' + commandFrame.id.split('.').at(-1);
+      }
     } catch (error) {
       label.textContent = error.message;
       label.className = 'error';
     }
   }
   $('command').setAttribute('aria-invalid', String(!commandReady && !!$('command').value.trim()));
-  $('executeCommand').disabled = pending || !valid() || !commandReady;
+  $('executeCommand').disabled = pending || !valid(windowCommand) || !commandReady;
 }
-$('command').oninput = bindCommand;
-$('confirmFrame').onclick = bindCommand;
+// Keep the original observation while a command is typed. In particular, a
+// changing caret or a focus switch between keystrokes must not retarget text.
+$('command').onbeforeinput = event => {
+  const input = event.target;
+  if (!input.value || (input.selectionStart === 0 && input.selectionEnd === input.value.length)) {
+    commandFrame = observationRef();
+  }
+};
+$('command').oninput = () => {
+  if (!$('command').value) commandFrame = null;
+  else commandFrame ??= observationRef();
+  clearRejection();
+  checkCommand();
+};
+$('confirmFrame').onclick = () => {
+  if (pending || !valid(windowCommand)) return;
+  bindCommand();
+  feedback('已核对当前目标，请再次执行命令');
+};
 $('executeCommand').onclick = () => {
-  try { if (commandReady) send(parseCommand()); } catch (error) { report(error); }
+  try { if (commandReady) send(parseCommand(), commandFrame); } catch (error) { report(error); }
 };
 
 function makeExample(name, value, note) {

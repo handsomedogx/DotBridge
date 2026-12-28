@@ -228,7 +228,7 @@ def test_timeout_does_not_replay_or_unlock(page, ai):
     assert len(pending) == 1
 
 
-def test_gesture_requires_stable_pixels_and_geometry(page, ai):
+def test_gesture_uses_pointerdown_version_and_stable_geometry(page, ai):
     desktop, image = ai
     box = image.bounding_box()
     start_x, start_y = ceil(box["x"]) + 25, ceil(box["y"]) + 15
@@ -237,7 +237,12 @@ def test_gesture_requires_stable_pixels_and_geometry(page, ai):
     previous = page.locator("#frameId").text_content()
     desktop.patches.put(([(3, 6, Image.new("RGB", (2, 4), "red"))], None))
     pw.expect(page.locator("#frameId")).not_to_have_text(previous)
-    page.mouse.up()
+    with page.expect_response("**/api/execute") as response:
+        page.mouse.up()
+    assert response.value.request.post_data_json["frame_id"] == previous
+    assert response.value.json()["status"] == "sent"
+    assert desktop.events.pop()[0] == "click"
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
     image.evaluate("canvas => canvas.style.height = '85px'")
     image.click()
     page.locator("#command").fill('{"type":"click","x":1,"y":1}')
@@ -251,10 +256,17 @@ def test_gesture_requires_stable_pixels_and_geometry(page, ai):
     def drag():
         page.mouse.move(start_x, start_y)
         page.mouse.down()
+        earlier = page.locator("#frameId").text_content()
+        desktop.patches.put(([(2678, 500, Image.new("RGB", (3, 4), "red"))], None))
+        pw.expect(page.locator("#frameId")).not_to_have_text(earlier)
         page.mouse.move(end_x, end_y, steps=6)
         page.mouse.up()
 
     result = execute(page, drag)
+    assert (
+        page.locator("#basisId").text_content()
+        != page.locator("#frameId").text_content()
+    )
 
     def project(x, y):
         return (
@@ -296,4 +308,172 @@ def test_pointer_overlay_does_not_rebind_coordinates(page, ai):
     ) == [0, 0, 0, 255]
     pw.expect(page.locator("#frameId")).to_have_text(previous)
     pw.expect(page.locator("#executeCommand")).to_be_enabled()
+    assert not desktop.events
+
+
+def test_wait_default_and_zero_preserved(page, ai):
+    desktop, _ = ai
+    delay = page.locator("#waitMs")
+    pw.expect(delay).to_have_value("150")
+    # Simulate a browser restoring an empty value before the first operation.
+    delay.evaluate("field => field.value = ''")
+    page.locator("#command").fill('{"type":"key","keys":["8"]}')
+    for value in (150, 0):
+        if value == 0:
+            page.click("#openSettings")
+            delay.fill("0")
+            page.click("#settings [data-close]")
+            page.click("#openSettings")
+            pw.expect(delay).to_have_value("0")
+            page.click("#settings [data-close]")
+        with page.expect_response("**/api/execute") as response:
+            page.locator("#executeCommand").click()
+        assert response.value.request.post_data_json["wait_ms"] == value
+        assert response.value.json()["status"] == "sent"
+        pw.expect(delay).to_have_value(str(value))
+        page.locator("#picture[aria-disabled=false]").wait_for()
+    assert desktop.events == [("key", ["8"])] * 2
+
+
+def test_manual_selection_survives_unrelated_changes_and_rejects_overlap(page, ai):
+    desktop, _ = ai
+    page.click("#manualMode")
+    page.fill("#x", "46")
+    page.fill("#y", "35")
+    page.fill("#toX", "190")
+    page.fill("#toY", "175")
+    original = page.locator("#frameId").text_content()
+    desktop.patches.put(([(2500, 806, Image.new("RGB", (87, 10), "red"))], None))
+    pw.expect(page.locator("#frameId")).not_to_have_text(original)
+    for field, text in (("x", "46"), ("y", "35"), ("toX", "190"), ("toY", "175")):
+        pw.expect(page.locator("#" + field)).to_have_value(text)
+    pw.expect(page.locator("#marker")).to_be_visible()
+    pw.expect(page.locator("#confirmManual")).to_be_hidden()
+    click = page.get_by_role("button", name="单击", exact=True)
+    with page.expect_response("**/api/execute") as result:
+        click.click()
+    assert result.value.request.post_data_json["frame_id"] == original
+    assert result.value.json()["status"] == "sent"
+    current = page.locator("#frameId").text_content()
+    desktop.patches.put(([(46, 35, Image.new("RGB", (1, 1), "blue"))], None))
+    pw.expect(page.locator("#frameId")).not_to_have_text(current)
+    with page.expect_response("**/api/execute") as refused:
+        click.click()
+    assert refused.value.status == 409
+    pw.expect(click).to_be_disabled()
+    pw.expect(page.locator("#feedback")).to_contain_text("(-1554, 35)")
+    page.click("#confirmManual")
+    pw.expect(click).to_be_enabled()
+    result = execute(page, click.click)
+    assert result["physical"] == [-1554, 35]
+    assert desktop.events == [("click", -1554, 35, "left", 1)] * 2
+
+
+def test_manual_text_keeps_original_focus_and_can_be_reviewed(page, ai):
+    desktop, _ = ai
+    page.click("#manualMode")
+    page.click('[data-tab="typing"]')
+    page.fill("#text", "x")
+    first = page.locator("#frameId").text_content()
+    desktop.hwnd = 43
+    pw.expect(page.locator("#frameId")).not_to_have_text(first)
+    with page.expect_response("**/api/execute") as refused:
+        page.click("#sendText")
+    assert refused.value.request.post_data_json["frame_id"] == first
+    assert refused.value.status == 409
+    pw.expect(page.locator("#feedback")).to_contain_text("焦点")
+    pw.expect(page.locator("#text")).to_have_value("x")
+    pw.expect(page.locator("#sendText")).to_be_disabled()
+    assert not desktop.events
+    page.click("#confirmManual")
+    execute(page, page.locator("#sendText").click)
+    assert desktop.events == [("text", "x")]
+    pw.expect(page.locator("#text")).to_have_value("")
+
+
+@pytest.mark.parametrize("mode", ["auto", "compat", "https"])
+def test_observation_bound_across_transports(page, console, mode):
+    origin, desktop = console
+    page.goto(origin)
+    page.get_by_label("访问口令", exact=True).fill(PASSWORD)
+    page.get_by_role("button", name="登录", exact=True).click()
+    if mode != "auto":
+        page.click("#openDiagnostics")
+        page.select_option("#connectionMode", mode)
+        page.click("#applyConnection")
+        page.click("#diagnostics [data-close]")
+    page.click("#acquire")
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
+    first = page.locator("#frameId").text_content()
+    content = '{"type":"click","x":99,"y":66}'
+    page.fill("#command", content)
+    for i in range(4):
+        desktop.patches.put(([(2300 + i, 600, Image.new("RGB", (18, 9), "red"))], None))
+    pw.expect(page.locator("#version")).to_have_text("帧 5")
+    pw.expect(page.locator("#confirmFrame")).to_be_hidden()
+    pw.expect(page.locator("#command")).to_have_value(content)
+    with page.expect_response("**/api/execute") as response:
+        page.click("#executeCommand")
+    assert response.value.request.post_data_json["frame_id"] == first
+    assert response.value.json()["status"] == "sent"
+    assert desktop.events == [("click", -1501, 66, "left", 1)]
+    # A subsequent stream replacement must not reuse the confirmed command.
+    page.click("#compatMode")
+    pw.expect(page.locator("#confirmFrame")).to_be_visible(timeout=10000)
+    pw.expect(page.locator("#executeCommand")).to_be_disabled()
+    pw.expect(page.locator("#command")).to_have_value(content)
+
+
+def test_partial_target_refusal_displays_region_and_blocks_batch_replay(page, ai):
+    desktop, _ = ai
+
+    def partial(route):
+        request = route.request.post_data_json
+        route.fulfill(
+            json={
+                "status": "paused",
+                "reason": "target_occluded",
+                "action_id": request["action_id"],
+                "completed": 1,
+                "total": 2,
+                "sent": True,
+                "physical": None,
+                "elapsed_ms": 10,
+                "control": {"state": "mine", "seconds": 88},
+                "target": {
+                    "kind": "drag_end",
+                    "x": -1300,
+                    "y": 70,
+                    "width": 10,
+                    "height": 15,
+                },
+            }
+        )
+
+    page.route("**/api/execute", partial)
+    command = '[{"type":"key","keys":["7"]},{"type":"drag","x":45,"y":12,"to_x":305,"to_y":77}]'
+    page.fill("#command", command)
+    page.click("#executeCommand")
+    for label in ("已执行 1 步", "被遮挡", "拖拽终点区域", "(-1300, 70)", "10 × 15"):
+        pw.expect(page.locator("#feedback")).to_contain_text(label)
+    pw.expect(page.locator("#executeCommand")).to_be_disabled()
+    pw.expect(page.locator("#confirmFrame")).to_be_hidden()
+    pw.expect(page.locator("#command")).to_have_value(command)
+    assert not desktop.events
+
+
+def test_shortcut_does_not_switch_focus_during_press(page, ai):
+    desktop, _ = ai
+    page.click("#manualMode")
+    page.click('[data-tab="keyboard"]')
+    shortcut = page.locator('[data-key="enter"]')
+    started = page.locator("#frameId").text_content()
+    shortcut.hover()
+    page.mouse.down()
+    desktop.hwnd = 45
+    pw.expect(page.locator("#frameId")).not_to_have_text(started)
+    with page.expect_response("**/api/execute") as response:
+        page.mouse.up()
+    assert response.value.request.post_data_json["frame_id"] == started
+    assert response.value.status == 409
     assert not desktop.events

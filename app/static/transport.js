@@ -42,7 +42,13 @@ async function requestJson(path, options, timeout = 12000) {
       const detail = data.detail;
       if (status === 423) updateLease({state:'free', seconds:0});
       const field = data.errors?.[0]?.field;
-      throw new ApiError(status + ' · ' + (field ? field + ' · ' : '') + (messages[detail] || '请求失败，请检查服务'), status, detail === 'duplicate_action');
+      const error = new ApiError(status + ' · ' + (field ? field + ' · ' : '') + (messages[detail] || '请求失败，请检查服务'), status, detail === 'duplicate_action');
+      if (status === 409 && path === 'execute') {
+        error.reason = detail;
+        error.target = data.target;
+        error.change = data.change;
+      }
+      throw error;
     }
     data.transfer = {bytes: raw.byteLength, ms: Math.round(performance.now() - start)};
     return data;

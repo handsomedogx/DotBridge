@@ -272,7 +272,7 @@ def test_busy_log_region_and_fullscreen(page, console):
     assert desktop.stopped.wait(3)
 
 
-def test_stream_receives_patches_and_invalidates_reviewed_positions(page, console):
+def test_stream_rechecks_changed_targets_at_dispatch(page, console):
     origin, desktop = console
     screenshots = []
     page.on(
@@ -296,14 +296,29 @@ def test_stream_receives_patches_and_invalidates_reviewed_positions(page, consol
     first = page.locator("#frameId").text_content()
     desktop.patches.put(([(65, 27, Image.new("RGB", (10, 8), "red"))], None))
     pw.expect(page.locator("#frameId")).not_to_have_text(first)
-    pw.expect(page.locator("#confirmFrame")).to_be_visible()
-    pw.expect(page.locator("#executeCommand")).to_be_disabled()
+    pw.expect(page.locator("#confirmFrame")).to_be_hidden()
+    pw.expect(page.locator("#executeCommand")).to_be_enabled()
     assert page.evaluate("""() => {
         const ctx = document.querySelector("#screen").getContext("2d");
         return [64, 65, 74, 75].map(x => ctx.getImageData(x, 27, 1, 1).data[0])
     }""") == [0, 255, 255, 0]
     assert not screenshots and not desktop.events
+    with page.expect_response("**/api/execute") as response:
+        page.locator("#executeCommand").click()
+    assert response.value.status == 409
+    assert response.value.request.post_data_json["frame_id"] == first
+    assert response.value.json()["detail"] == "target_changed"
+    pw.expect(page.locator("#feedback")).to_contain_text("目标区域已变化")
+    pw.expect(page.locator("#feedback")).to_contain_text("变化区域")
+    pw.expect(page.locator("#rejectedTarget")).to_be_visible()
+    pw.expect(page.locator("#rejectedChange")).to_be_visible()
+    pw.expect(page.locator("#confirmFrame")).to_be_visible()
+    pw.expect(page.locator("#executeCommand")).to_be_disabled()
+    desktop.patches.put(([(1000, 50, Image.new("RGB", (6, 7), "blue"))], None))
+    pw.expect(page.locator("#version")).to_have_text("帧 3")
+    pw.expect(page.locator("#executeCommand")).to_be_disabled()
     page.locator("#confirmFrame").click()
+    pw.expect(page.locator("#rejectedTarget")).to_be_hidden()
     pw.expect(page.locator("#executeCommand")).to_be_enabled()
     desktop.paused.set()
     pw.expect(page.locator("#captureState")).to_have_attribute(
@@ -314,6 +329,8 @@ def test_stream_receives_patches_and_invalidates_reviewed_positions(page, consol
     assert not desktop.events
     desktop.paused.clear()
     page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
+    pw.expect(page.locator("#executeCommand")).to_be_disabled()
+    pw.expect(page.locator("#confirmFrame")).to_be_visible()
     assert not desktop.events and not screenshots
 
 

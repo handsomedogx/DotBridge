@@ -441,11 +441,14 @@ class LiveScreen {
       now - Math.min(link.probed, link.sampled) < 1600;
   }
 
-  valid(id) {
+  valid(id, windowOnly = false) {
     const link = this.link;
-    return Boolean(this.healthy(link) && link.frame.frame_id === id && link.frame.controllable &&
-      link.paintedVersion >= (link.announcedVersion || 0) &&
-      (link.compat !== 'http' || link.confirmedFrame === id));
+    // On an active desktop the health packet can announce a later version
+    // while this one is being drawn. The server checks the exact observation
+    // and every intervening change again immediately before Windows input.
+    return Boolean(this.healthy(link) && link.frame.frame_id === id &&
+      (link.frame.controllable || windowOnly) &&
+      (link.compat !== 'http' || link.confirmedFrame));
   }
 
   tick(link) {
@@ -504,6 +507,7 @@ class LiveScreen {
     link.parts = null;
     link.ready = false;
     link.reset = true;
+    link.confirmedFrame = null;
     if (link.channel.readyState === 'open') link.channel.send('reset');
   }
 
@@ -627,6 +631,7 @@ class LiveScreen {
         }
       }
       if (kind === 'frame') {
+        if (link.frame && link.frame.epoch !== header.epoch) link.confirmedFrame = null;
         if (!link.frame) {
           this.log(link,'首帧已绘制',width+' × '+height+' · '+image_bytes+' B',false,true);
         }
