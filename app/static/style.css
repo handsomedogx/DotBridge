@@ -295,6 +295,27 @@ aside { gap:12px }
 .utility .toolbar { background:var(--panel); border-bottom:1px solid var(--edge); position:sticky; top:0; flex-wrap:wrap; z-index:1 }
 .utility p, .utility pre { padding:12px 18px; margin:0; font-size:13px }
 #settings .settings { justify-content:flex-start; padding:16px 18px 0; gap:14px; flex-wrap:wrap }
+#openDiagnostics.hasFailure::after { content:""; width:6px; height:6px; background:var(--red); border-radius:50% }
+#diagnostics { width:min(94vw,810px); max-height:88dvh }
+.diagnosticBody { padding:16px 18px; display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr) }
+.diagnosticBody .row { flex-wrap:wrap }
+#connectionMode { font-size:14px; min-width:174px }
+#diagnosticConfig, #diagnosticCount { font-size:12px; color:var(--dim); overflow-wrap:anywhere }
+#diagnosticStage { color:var(--mint); font-weight:600; overflow-wrap:anywhere }
+#diagnosticFailure { color:var(--red); border-left:3px solid currentColor; padding:5px 10px; background:#2a1f25; font-size:13px; overflow-wrap:anywhere }
+#diagnosticNotice { color:var(--mint); font-size:13px; margin-left:auto }
+#diagnosticEvents { background:#0e1318; border:1px solid var(--edge); border-radius:8px; height:clamp(130px,35dvh,380px); overflow:auto; list-style:none; padding:0; scrollbar-width:thin; user-select:text }
+#diagnosticEvents:empty { display:none }
+#diagnosticEvents li { padding:8px 11px; display:grid; grid-template-columns:65px 40px 50px 86px 1fr; gap:2px 7px; font-size:13px; overflow-wrap:anywhere }
+#diagnosticEvents li + li { border-top:1px solid #212a33 }
+#diagnosticEvents li.error { color:var(--red) }
+#diagnosticEvents li span:nth-child(-n+4) { font:12px/1.6 var(--mono); color:var(--dim) }
+#diagnosticEvents small { grid-column:5; font-size:12px; color:#b2beca }
+#diagnosticText { margin:0; font:12px/1.5 var(--mono) }
+@media (max-width:620px) {
+  #diagnosticEvents li { grid-template-columns:64px 36px 44px 1fr }
+  #diagnosticEvents li span:last-of-type, #diagnosticEvents small { grid-column:1/-1 }
+}
 #logs { height:auto; max-height:68vh }
 #logs li { flex-wrap:wrap; min-height:40px; gap:12px }
 #logs small { color:var(--dim); font-size:12px }
@@ -336,7 +357,7 @@ aside { gap:12px }
   .device { flex-wrap:wrap; padding-block:10px; gap:8px }
   #spec { max-width:250px }
   .intro { grid-template-columns:43% 57% }
-  #preview .toolbar { flex-wrap:wrap }
+  #preview .toolbar, #tools { flex-wrap:wrap }
   .workspace { grid-template-columns:minmax(0,1fr) 322px }
   .execution { grid-template-columns:1fr }
   .inspectTabs { gap:12px }

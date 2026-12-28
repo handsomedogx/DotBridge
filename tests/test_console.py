@@ -326,3 +326,114 @@ def test_connected_but_decoder_stalled(page, console):
     page.locator("#picture[aria-disabled=false]").wait_for(timeout=12000)
     assert page.evaluate("live.link.id") != old
     assert not desktop.events
+
+
+def test_connection_diagnostics_without_lease(page, console):
+    origin, desktop = console
+    requests = []
+    page.on("request", lambda req: requests.append(req.url))
+    page.goto(origin)
+    page.get_by_label("访问口令").fill(PASSWORD)
+    page.get_by_role("button", name="登录", exact=True).click()
+    page.locator("#openDiagnostics").click()
+    dialog = page.locator("#diagnostics")
+    choice = page.locator("#connectionMode")
+    apply = page.locator("#applyConnection")
+    pw.expect(dialog).to_be_visible()
+    pw.expect(apply).to_have_text("应用设置")
+    for mode in ("auto", "udp", "tcp", "tls"):
+        pw.expect(choice.locator(f'option[value="{mode}"]')).to_be_enabled()
+
+    # Intercept the UI boundary, never issue a real TURN request or clipboard write.
+    page.evaluate("""() => {
+        window.changes = [];
+        Object.defineProperty(navigator,'clipboard',{value:{
+            writeText:async text => { window.copied = text; }
+        }});
+        window.diagnose = changes => live.onDiagnostics({
+            mode:'tls',available:null,forced:false,active:false,expiresAt:null,
+            stage:'等待授权',events:[],...changes
+        });
+        live.setMode = mode => { window.changes.push(mode); diagnose({mode}); };
+    }""")
+    choice.select_option("tls")
+    assert page.evaluate("changes") == []
+    apply.click()
+    assert page.evaluate("changes") == ["tls"]
+    pw.expect(page.locator("#diagnosticNotice")).to_contain_text("已预选")
+    assert not any("/api/control/" in url or "/api/live/" in url for url in requests)
+    page.evaluate("""() => {
+        window.rows = Array.from({length:135},(_,i) => ({
+          at:'12:34:56',side:i%2 ? '桌面':'浏览器',elapsed:i,attempt:2,
+          event:'step-'+i,detail:i===131 ? '<img src=x onerror=alert(1)>' : '',
+          error:i===131, hiddenSecret:'ignored-field'
+        }));
+        diagnose({available:['tcp','tls'],forced:true,events:rows,expiresAt:1});
+    }""")
+    pw.expect(choice.locator('option[value="udp"]')).to_be_disabled()
+    pw.expect(page.locator("#diagnosticConfig")).to_contain_text("仅允许中继")
+    pw.expect(page.locator("#diagnosticConfig")).to_contain_text("TURN 已过期")
+    pw.expect(dialog.locator("img")).to_have_count(0)
+    pw.expect(page.locator("#diagnosticEvents li")).to_have_count(120)
+    pw.expect(page.locator("#diagnosticFailure")).to_contain_text("step-131")
+    page.locator("#copyDiagnostics").click()
+    report = page.evaluate("window.copied")
+    assert "step-134" in report and "step-0" not in report
+    assert "ignored-field" not in report and "onerror" in report
+    page.evaluate("""() => {
+        navigator.clipboard.writeText = async () => {throw Error()};
+        diagnose({events:rows.slice(-2)});
+    }""")
+    page.locator("#copyDiagnostics").click()
+    pw.expect(page.locator("#diagnosticFailure")).to_contain_text("step-131")
+    pw.expect(page.locator("#diagnosticText")).to_be_visible()
+    assert "step-134" in page.locator("#diagnosticText").input_value()
+    dialog.locator("[data-close]").click()
+    page.locator("#logout").click()
+    pw.expect(page.locator("#welcome")).to_be_visible()
+    assert not page.locator("#diagnosticEvents").text_content()
+    assert not page.locator("#diagnosticFailure").text_content()
+    assert not page.locator("#diagnosticText").input_value()
+    assert choice.input_value() == "auto"
+    assert not desktop.events
+
+
+def test_diagnostic_apply_does_not_renew_and_stop_still_works(page, console):
+    origin, desktop = console
+    page.goto(origin)
+    page.get_by_label("访问口令").fill(PASSWORD)
+    page.get_by_role("button", name="登录", exact=True).click()
+    page.locator("#acquire").click()
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
+    control_calls = []
+    page.on(
+        "request",
+        lambda req: (
+            control_calls.append(req.url) if "/api/control/" in req.url else None
+        ),
+    )
+    page.locator("#openDiagnostics").click()
+    page.evaluate("""() => {
+        const emit = live.onDiagnostics;
+        live.onDiagnostics = () => {};
+        live.setMode = mode => {
+          window.applied = mode;
+          emit({
+            mode,available:['tls'],forced:false,active:true,expiresAt:null,stage:'等待 TURN 分配',
+            events:[{at:'12:01:59',attempt:3,side:'浏览器',elapsed:450,
+                event:'正在重连',detail:'TLS'}]
+          });
+        };
+        emit({mode:'auto',available:['tls'],events:[],stage:'连接中',active:true});
+    }""")
+    page.select_option("#connectionMode", "tls")
+    page.get_by_role("button", name="应用并重连").click()
+    assert page.evaluate("window.applied") == "tls"
+    pw.expect(page.locator("#diagnosticStage")).to_have_text("等待 TURN 分配")
+    assert not control_calls
+    with page.expect_response("**/api/control/stop"):
+        page.locator("#diagnostics [data-stop]").click()
+    pw.expect(page.locator("#diagnostics")).to_be_hidden()
+    assert len(control_calls) == 1
+    assert desktop.stopped.wait(3)
+    assert not desktop.events

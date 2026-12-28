@@ -46,7 +46,11 @@ function currentCanvas() {
     ['x','y','width','height'].every(k => screen[k] === region[k]);
 }
 const valid = () => !uncertain && currentCanvas();
-const live = new LiveScreen($('screen'), $('pointerCanvas'), {api, onFrame, onState});
+const diagnosticsPanel = typeof ConnectionDiagnostics === 'function' && $('diagnostics') ?
+  new ConnectionDiagnostics() : null;
+const live = new LiveScreen($('screen'), $('pointerCanvas'), {
+  api, onFrame, onState, onDiagnostics: data => diagnosticsPanel?.update(data)
+});
 
 function streamBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
@@ -177,6 +181,8 @@ function signOut() {
   csrf = '';
   revision++;
   clearFrame();
+  live.clearDiagnostics?.();
+  diagnosticsPanel?.reset();
   $('lookupId').value = $('lookupStatus').textContent = '';
   toggleLookup(false);
   if (document.fullscreenElement) document.exitFullscreen();
@@ -229,7 +235,10 @@ function render() {
   $('frameNotice').textContent = uncertain ? '请确认上次操作结果后恢复操作' :
     frame?.controllable === false ? '前台窗口不可验证 · 暂停输入' :
     '画面未同步 · 暂停输入';
-  $('prompt').textContent = mine() ? '正在等待完整画面' : '获取控制权后自动连接';
+  $('prompt').textContent = mine() ?
+    [diagnosticsPanel?.stage || '正在等待完整画面', diagnosticsPanel?.failure && '请查看「连接诊断」'].filter(Boolean).join(' · ') :
+    '获取控制权后自动连接';
+  if ($('diagnostics')?.open) diagnosticsPanel?.controls();
   for (const button of all('.tab button')) {
     button.disabled = pending || !valid() || (button.closest('#mouse') && !point()) ||
       (button.id === 'dragPoint' && !destination());

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <script defer src="/static/transport.js"></script>
   <script defer src="/static/live.js"></script>
+  <script defer src="/static/diagnostics.js"></script>
   <script defer src="/static/app.js"></script>
   <script defer src="/static/commands.js"></script>
   <script defer src="/static/observe.js"></script>
@@ -29,6 +30,7 @@
     <symbol id="windows" viewBox="0 0 24 24"><rect x="7" y="3" width="15" height="13" rx="2"/><path d="M7 8H2v13h15v-5M7 7h15"/></symbol>
     <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h6m5 0h7M3 17h10m5 0h3"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
     <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="signal" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
   </svg>
   <header>
     <div class="bar">
@@ -40,6 +42,7 @@
       </div>
       <span class="spacer"></span>
       <div id="tools" hidden>
+        <button id="openDiagnostics" class="plain" aria-haspopup="dialog" aria-controls="diagnostics"><svg><use href="#signal"/></svg>连接诊断</button>
         <button id="openWindows" class="plain" aria-haspopup="dialog"><svg><use href="#windows"/></svg>窗口列表</button>
         <button id="openLogs" class="plain" aria-haspopup="dialog"><svg><use href="#history"/></svg>操作日志</button>
         <button id="openSettings" class="plain" aria-haspopup="dialog"><svg><use href="#sliders"/></svg>设置</button>
@@ -238,6 +241,36 @@
           </dl></details>
         </section>
     </div>
+    <dialog id="diagnostics" class="utility" aria-labelledby="diagnosticTitle">
+      <div class="toolbar">
+        <h2 id="diagnosticTitle"><svg><use href="#signal"/></svg>连接诊断</h2>
+        <span class="spacer"></span>
+        <button class="danger" data-stop>停止控制</button><button data-close>关闭诊断</button>
+      </div>
+      <div class="diagnosticBody">
+        <div class="row">
+          <label for="connectionMode">画面连接</label>
+          <select id="connectionMode" aria-describedby="diagnosticConfig">
+            <option value="auto">自动</option>
+            <option value="udp">强制 TURN · UDP</option>
+            <option value="tcp">强制 TURN · TCP</option>
+            <option value="tls">强制 TURN · TLS</option>
+          </select>
+          <button id="applyConnection" class="accent">应用设置</button>
+          <span class="spacer"></span>
+          <output id="diagnosticStage" role="status">未连接</output>
+        </div>
+        <div id="diagnosticConfig"></div>
+        <div id="diagnosticFailure" hidden></div>
+        <div class="row">
+          <span id="diagnosticCount"></span>
+          <output id="diagnosticNotice" role="status"></output>
+          <button id="copyDiagnostics" disabled>复制诊断记录</button>
+        </div>
+        <textarea readonly hidden id="diagnosticText" aria-label="待复制的诊断记录"></textarea>
+        <ol id="diagnosticEvents" aria-label="最近 120 条连接记录" tabindex="0"></ol>
+      </div>
+    </dialog>
     <dialog id="activity" class="utility" aria-labelledby="logTitle">
       <div class="toolbar">
         <h2 id="logTitle"><svg><use href="#history"/></svg>操作日志</h2><span class="spacer"></span>
