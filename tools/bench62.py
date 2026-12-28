@@ -75,7 +75,7 @@ def capture_times(version):
     # publishes immediately after polling and before encoding. V6.2 carries a
     # specific timestamp for the selected source rather than a send timestamp.
     stamps = {}
-    if version == "62":
+    if version in ("62", "63"):
         yield stamps
         return
     from app.core.targets import FrameHistory
@@ -128,7 +128,7 @@ MONITOR = """() => {
       receive(link,b);
     };
     const reset=live.reset.bind(live);
-    live.reset=link=>{h.reset++;reset(link);};
+    live.reset=(...args)=>{h.reset++;return reset(...args);};
     h.begin=()=>{
       h.metrics=[];h.queues=[];
       h.start={now:performance.now(),count:h.frames.length,bytes:h.bytes,image:h.image,

@@ -74,7 +74,7 @@ TIMING = """() => {
 }"""
 
 
-def dispatch(page, desktop, record, action, effect):
+def dispatch(page, desktop, record, action, effect, *, optional_timing=False):
     wait(lambda: page.evaluate("valid()"), 12)
     # Do not send another input when the expected target loses focus.
     desktop.verify()
@@ -93,6 +93,12 @@ def dispatch(page, desktop, record, action, effect):
     # Includes settling time for checking the final visual reference. The
     # measured delay is the *first* presentation of the effect, never this wait.
     page.wait_for_timeout(550)
+    if optional_timing and not page.evaluate("study.visible()"):
+        # An unchanged result digit on the plus step has no measurable
+        # high-contrast transition. Keep the receipt and verify via UIA.
+        result["visible_ms"] = None
+        page.evaluate("study.sent=null;study.shots=[]")
+        return result
     observed = wait(lambda: page.evaluate("study.visible()"), 6)
     result.update(observed)
     result["visible_ms"] = round(result["visible_ms"], 2)
@@ -218,7 +224,9 @@ def run_app(args, case, pw, row, api):
         row["tripwire_hits"] = desktop.blocked
         row["receipt_ms"] = api.summary(a["receipt_ms"] for a in row["actions"])
         row["visible_ms"] = api.summary(
-            a["visible_ms"] for a in row["actions"] if a.get("verified")
+            a["visible_ms"]
+            for a in row["actions"]
+            if a.get("verified") and a.get("visible_ms") is not None
         )
     row["passed"] = (
         not row["tripwire_hits"]
