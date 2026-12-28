@@ -103,6 +103,13 @@ $('streamProfile').onchange = () => {
   render();
 };
 
+$('syncLatest').onclick = () => {
+  if (!mine() || pending || !live.canSync?.()) return;
+  press = null;
+  stopSelection();
+  live.reset(live.link,true);
+};
+
 const compatToggle = $('compatMode');
 const isCompatMode = value => value === 'compat' || value === 'https';
 const canChangeConnection = () => !!csrf && !pending && (!streaming || mine()) &&
@@ -161,21 +168,24 @@ function qualityMetrics(data) {
   const captureIssue = captureHealthy === false;
   const slow = !!congested && !captureIssue;
   const stale = state==='stale';
+  const recovering = state==='recovering';
   const channel = state==='idle' ? '未开启' : state==='offline' ? '已断开' :
     !open ? '协商中' : !responding ? '探测中' : data.route==='—' ? '已连接' : data.route;
   const capture = captureHealthy == null ? '待确认' : captureIssue ? '采集异常' : '正常';
   const freshness = idle ? '无画面' : state==='connecting' ? '等待首帧' :
+    recovering ? '失步恢复中' :
     stale ? '已过期' : state==='static' ? '静止 · 已同步' :
-    m.repairing ? '清晰恢复中' : lagging ? '更新滞后' : delayed ? '等待更新' : '已同步';
+    m.repairing ? '清晰恢复中' : lagging ? '更新滞后' : delayed ? '正在更新' : '已同步';
   const title = state==='idle' ? '未连接' : state==='offline' ? '画面通道断开' :
+    recovering ? '失步恢复中' :
     captureIssue && stale ? '捕获异常 · 画面过期' : stale && !responding ? '画面探测超时' :
     stale ? '画面过期 · 等待同步' : slow ? '画面链路拥堵' : lagging ? '画面更新滞后' : state==='connecting' ? '正在同步' :
-    state==='static' ? '静止 · 已同步' : m.repairing ? '清晰恢复中' : '捕获正常';
+    state==='static' ? '静止 · 已同步' : m.repairing ? '清晰恢复中' : '画面正在更新';
   const status = $('captureState');
   status.dataset.delayed = String((slow || lagging) && !stale);
   setReading('diagChannel',channel,responding ? 'good' : state==='offline' ? 'error' : '');
   setReading('diagCapture',capture,captureIssue ? 'error' : captureHealthy ? 'good' : '');
-  setReading('diagFresh',freshness,stale ? 'error' : slow || delayed ? 'delayed' : healthy ? 'good' : '');
+  setReading('diagFresh',freshness,stale ? 'error' : recovering || slow || delayed ? 'delayed' : healthy ? 'good' : '');
   setReading('diagUp',streamBytes(data.bps)+(Number.isFinite(data.bps)?'/s':''));
   setReading('diagBytes',streamBytes(data.totalBytes));
   setReading('diagCaptureFps',rate(m.capture_fps));
@@ -254,7 +264,11 @@ function onState(metrics) {
   setReading('captureState',title);
   if (status.dataset.state !== state) {
     status.dataset.state = state;
-    if (frame?.tree && (state === 'stale' || state === 'offline')) discardTree();
+    if (state==='recovering') {
+      press = null;
+      stopSelection();
+    }
+    if (frame?.tree && ['recovering','stale','offline'].includes(state)) discardTree();
   }
   streamMetrics(metrics);
   render();
@@ -364,6 +378,9 @@ function render() {
   $('acquire').disabled = pending || lease === 'busy';
   $('release').disabled = !mine();
   $('streamProfile').disabled = !canChangeConnection();
+  const syncing = !!(live.link?.reset || live.link?.awaitingBase);
+  $('syncLatest').disabled = pending || !mine() || !live.canSync?.();
+  $('syncLatest').setAttribute('aria-busy', String(syncing));
   if (compatToggle && !compatToggle.hidden) {
     const selected = isCompatMode(live.mode);
     compatToggle.disabled = !canChangeConnection();
@@ -392,9 +409,10 @@ function render() {
   $('hdRead').disabled = pending || !mine();
   $('aiMode').disabled = $('manualMode').disabled = pending;
   $('picture').setAttribute('aria-disabled', String(pending || !valid()));
-  viewport.setAttribute('aria-busy', String(pending));
+  viewport.setAttribute('aria-busy', String(pending || syncing));
   $('frameNotice').hidden = !frame || valid();
   $('frameNotice').textContent = uncertain ? '请确认上次操作结果后恢复操作' :
+    syncing ? (live.link.awaitingBase ? '全帧已绘制 · 正在确认' : '正在同步最新画面 · 暂停输入') :
     frame?.controllable === false && currentCanvas(true) ? '前台不可验证 · 仅可切换窗口' :
     '画面未同步 · 暂停输入';
   $('prompt').textContent = mine() ?
@@ -450,10 +468,12 @@ function connected(online) {
 
 async function status(initial = false) {
   const version = revision;
-  const {device, control, csrf: token, adaptive, profiles} = await api('status');
+  const {device, control, csrf: token, adaptive, profiles, sync_protocol} = await api('status');
   if (version !== revision) return;
   csrf = token;
   connected(true);
+  live.syncProtocol = sync_protocol;
+  $('syncLatest').hidden = !(sync_protocol===1 && typeof live.canSync==='function');
   configureDisplay(adaptive,profiles);
   $('machine').textContent = device.name;
   const {screen: s, monitors} = device;
@@ -877,7 +897,8 @@ function showRefusal(result, basis) {
 
 function send(action, basis = observationRef()) {
   const actions = Array.isArray(action) ? action : [action];
-  if (pending || !valid(actions.length === 1 && actions[0].type === 'window')) return;
+  const windowOnly = actions.length === 1 && actions[0].type === 'window';
+  if (pending || !valid(windowOnly)) return;
   if (needsReview(basis)) return feedback('操作依据已失效，请重新核对目标','error');
   initializeWait();
   if (!$('waitMs').checkValidity()) {
@@ -893,6 +914,14 @@ function send(action, basis = observationRef()) {
   const frame_id = basis.id;
   const wait_ms = Number($('waitMs').value);
   run(async current => {
+    if (live.waitForObservation) {
+      await live.waitForObservation(frame_id);
+      if (!current()) return;
+      if (!valid(windowOnly) || needsReview(basis) ||
+          (actions.some(step => 'x' in step) && !canvasRect())) {
+        return feedback('操作未发送，画面已变化或失步，请重新核对目标','error');
+      }
+    }
     const start = performance.now();
     clearRejection();
     $('actionId').textContent = action_id;
@@ -949,7 +978,8 @@ function send(action, basis = observationRef()) {
     const reason = messages[result.reason] || '请检查当前画面';
     if (result.status === 'unknown') {
       uncertain = true;
-      feedback('执行结果未知，不会重发，请核对实时画面', 'error');
+      toggleLookup(true);
+      await lookupAction(action_id,current,'执行结果未知');
     }
     else if (result.status === 'paused') {
       if (!showRefusal(result,basis)) feedback('已暂停 · ' + reason + '，已执行 ' + result.completed + ' 步', 'error');

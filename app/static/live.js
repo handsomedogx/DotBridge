@@ -34,6 +34,19 @@ const iceErrorHints = {
 // Negotiate only capabilities proved in this particular browser. No additional
 // media connection, extension or decoder download is needed.
 const AVC_BASELINE = 'avc1.42C028';
+const syncInterval = 2000;
+const crcTable = Uint32Array.from({length:256}, (_,word) => {
+  for (let bit=0; bit<8; bit++) word = (word >>> 1) ^ ((word & 1) ? 0xedb88320 : 0);
+  return word;
+});
+
+// Check the whole payload, including pointer data, before opening any decoder.
+function payloadCRC(bytes, offset) {
+  let crc = 0xffffffff;
+  for (let i=offset; i<bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 async function availableScreenCodecs() {
   const [webp, avc] = await Promise.allSettled([
     (async () => {
@@ -121,7 +134,8 @@ class LiveScreen {
     if (!this.adaptive) return {};
     this.codecs ??= Promise.race([availableScreenCodecs(),
       new Promise(resolve => setTimeout(() => resolve(['png']),1000))]);
-    return {profile:this.profile,codecs:(await this.codecs).filter(c => !this.unsupported.has(c))};
+    return {profile:this.profile,codecs:(await this.codecs).filter(c => !this.unsupported.has(c)),
+      ...(this.syncProtocol===1 ? {sync_protocol:1} : {})};
   }
 
   decodeFailed(link,error) {
@@ -205,6 +219,7 @@ class LiveScreen {
     this.link = null;
     if (!link) return;
     clearInterval(link.timer);
+    clearTimeout(link.syncRetry);
     clearTimeout(link.gatherTimer);
     link.finishGather?.();
     if (link.reservation) this.api('live/cancel',{reservation:link.reservation}).catch(() => {});
@@ -245,7 +260,8 @@ class LiveScreen {
     if (!this.active) return;
     const link = this.link = {opened:performance.now(), bytes:0, totalBytes:0, frames:0, painted:0,
       queue:Promise.resolve(), pending:0, last:performance.now(), route:'—',
-      probed:0, sampled:0, sample:-1, ready:false, remaining:[], seenErrors:new Set()};
+      probed:0, sampled:0, sample:-1, ready:false, remaining:[], seenErrors:new Set(),
+      syncId:'', decodeGeneration:0, nextSync:0};
     this.attempt++;
     this.lastStarted = link.opened;
     this.onState({state:'connecting', route:link.route, healthy:false});
@@ -419,7 +435,7 @@ class LiveScreen {
         readyState:'open',
         send: text => {
           if (text.startsWith('ack:')) link.pendingAck = text.slice(4);
-          if (text==='reset') {
+          if (text==='reset' || text.startsWith('reset:')) {
             link.requestReset = true;
             link.pendingAck = null;
           }
@@ -464,6 +480,8 @@ class LiveScreen {
     while (this.link === link) {
       const ping = Math.floor(performance.now());
       const body = {session_id:link.id, ping, ack:link.pendingAck, reset:!!link.requestReset};
+      if (body.reset && link.options.sync_protocol) body.sync_id = link.syncId;
+      link.pendingAck = null;
       link.requestReset = false;
       const response = await fetch('/api/live/poll',{
         method:'POST',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',
@@ -528,9 +546,10 @@ class LiveScreen {
 
   healthy(link) {
     const now = performance.now();
-    return link?.ready && !link.reset && link.frame &&
+    return link?.ready && !link.reset && !link.awaitingBase && link.frame &&
       link.channel.readyState === 'open' && (link.compat || link.pc.connectionState === 'connected') &&
       (!link.behindSince || now - link.behindSince < 1600) &&
+      (!link.waitingSince || now - link.waitingSince < 1600 || link.metrics?.repairing) &&
       now - Math.min(link.probed, link.sampled) < 1600;
   }
 
@@ -556,6 +575,26 @@ class LiveScreen {
       (link.compat !== 'http' || link.confirmedFrame));
   }
 
+  canSync(link=this.link) {
+    return !!(link?.options?.sync_protocol && link.frame && link.channel?.readyState==='open' &&
+      !link.reset && !link.awaitingBase && performance.now() >= link.nextSync);
+  }
+
+  // Preserve the original observation. A subsequent delta proves that the
+  // server saw the previous ACK. Never substitute the new frame for the target.
+  async waitForObservation(id) {
+    const link = this.link;
+    if (!link?.options?.sync_protocol) return;
+    const waiting = () => this.link===link && this.healthy(link) && link.frame.frame_id===id &&
+      (link.confirmedFrame!==id || link.behindSince || link.pending || link.parts);
+    if (!waiting()) return;
+    if (link.compat !== 'http') link.channel.send('ping:' + Math.floor(performance.now()));
+    const deadline = performance.now() + Math.min(320,Math.max(65,1.5*(link.rtt || 0)));
+    while (waiting() && performance.now()<deadline) {
+      await new Promise(resolve => setTimeout(resolve,12));
+    }
+  }
+
   tick(link) {
     if (this.link !== link) return;
     const now = performance.now();
@@ -573,7 +612,9 @@ class LiveScreen {
       if (link.behindSince && now - link.behindSince > 4500 && !(receiving && link.parts)) {
         return this.lost(link,'画面解码未推进');
       }
-      if (link.reset && !receiving && now - link.resetAt > 6000) return this.lost(link,'基帧恢复超时');
+      if ((link.reset || link.awaitingBase) && now - link.resetAt > 8000) {
+        return this.lost(link,'基帧恢复超时');
+      }
       if (!link.frame && !link.delayed && now - link.firstPing > 2500) {
         link.delayed = true;
         this.log(link,'首帧仍未绘制',link.size ? '已收 '+link.size+' B' : '未收到图像分片',true,true);
@@ -592,7 +633,13 @@ class LiveScreen {
       if (link.pc) this.route(link);
       if (!link.frame || now - (link.answered || link.firstPing) < 10000) this.readTrace(link);
     }
+    this.reportState(link,now);
+  }
+
+  reportState(link,now=performance.now()) {
+    if (this.link !== link || !this.onState) return;
     const healthy = Boolean(this.healthy(link));
+    const recovering = !!(link.reset || link.awaitingBase);
     const responding = !!link.probed && now - link.probed < 1600;
     const captureHealthy = responding ? (link.metrics?.capture_healthy ??
       (link.ready && now - link.sampled < 1600)) : null;
@@ -602,14 +649,15 @@ class LiveScreen {
     // measuring delay only once the sender reports genuinely outstanding work.
     const waitingMs = link.waitingSince ? now - link.waitingSince : 0;
     const lagging = waitingMs > 1600 && !link.metrics?.repairing;
-    if (link.frame && !healthy && link.wasHealthy) {
+    if (link.frame && !healthy && link.wasHealthy && !recovering) {
       this.log(link,'画面过期', !responding ? '缺少及时的通道响应' :
         captureHealthy ? '传输或解码没有推进' : '桌面捕获健康检查失败',true,true);
     } else if (link.frame && healthy && !link.wasHealthy) {
       this.log(link,'画面已同步',link.route,false,true);
     }
     link.wasHealthy = healthy;
-    const state = healthy ? (now - link.painted > 1100 && !delayed ? 'static' : 'live') :
+    const state = recovering ? 'recovering' :
+      healthy ? (now - link.painted > 1100 && !delayed ? 'static' : 'live') :
       link.frame || (link.firstPing && now - link.firstPing > 2000) ? 'stale' : 'connecting';
     const {fps,bps,rtt,route,totalBytes,candidates,protocol,relayProtocol,iceRtt,turnExpiresAt} = link;
     const turnEnabled = link.turnEnabled && (!turnExpiresAt || Date.now() < turnExpiresAt * 1000);
@@ -620,17 +668,48 @@ class LiveScreen {
       totalBytes, candidates, protocol, relayProtocol, iceRtt, turnEnabled, turnExpiresAt});
   }
 
-  reset(link) {
-    if (this.link !== link) return;
-    if (link.reset) return;
-    this.log(link,'请求全帧恢复','帧链或解码校验失败',true);
-    link.parts = null;
-    link.decodeGeneration = (link.decodeGeneration || 0) + 1;
+  pauseInput(link,requested=true) {
+    // A server-initiated sync might be announced between two fragments
+    // of the new keyframe, or while decoding it. Preserve that work; the
+    // expected epoch and post-decode checks discard the previous generation.
+    if (requested) {
+      link.parts = null;
+      link.decodeGeneration = (link.decodeGeneration || 0) + 1;
+    }
     link.ready = false;
     link.reset = true;
     link.resetAt = performance.now();
     link.confirmedFrame = null;
-    if (link.channel.readyState === 'open') link.channel.send('reset');
+    link.awaitingBase = null;
+    link.behindSince = null;
+    link.waitingSince = null;
+    this.reportState(link);
+  }
+
+  reset(link,manual=false) {
+    if (this.link !== link || (manual && !this.canSync(link))) return;
+    if (link.channel.readyState !== 'open') return this.lost(link,'画面通道已关闭');
+    const strict = link.options?.sync_protocol === 1;
+    if (!strict && link.reset) return;
+    if (link.syncRetry) return;
+    this.pauseInput(link);
+    if (this.link!==link) return;
+    if (!strict) return link.channel.send('reset');
+    this.log(link,manual?'同步最新画面':'请求全帧恢复',manual?'等待桌面重新采集':'帧链或解码校验失败',!manual);
+    // A failed replacement frame needs another attempt even during recovery.
+    // Ignore old fragments and completions immediately, also during cooldown.
+    link.syncId = crypto.randomUUID();
+    link.expectedEpoch = null;
+    link.queue = Promise.resolve();
+    const request = () => {
+      link.syncRetry = null;
+      if (this.link!==link || link.channel.readyState!=='open') return;
+      link.nextSync = performance.now() + syncInterval;
+      link.channel.send('reset:' + link.syncId);
+    };
+    const delay = link.nextSync - performance.now();
+    if (delay>0) link.syncRetry = setTimeout(request,delay);
+    else request();
   }
 
   receive(link, chunk) {
@@ -642,6 +721,17 @@ class LiveScreen {
         const status = JSON.parse(new TextDecoder().decode(chunk.subarray(1)));
         const now = performance.now(), sent = Number(status.pong);
         if (status.session_id !== link.id || !(now >= sent && now - sent < 1600)) return;
+        const strict = link.options?.sync_protocol === 1;
+        if (strict) {
+          if (status.sync_id !== link.syncId || sent < link.probed ||
+              !Number.isFinite(status.server_ms) || status.server_ms < link.lastStatus) return;
+          link.lastStatus = status.server_ms;
+          if (status.syncing && link.frame && !link.reset && status.epoch !== link.frame.epoch) {
+            // The server itself restarted capture (e.g. layout or ACK timeout).
+            this.pauseInput(link,false);
+          }
+          if (link.reset) link.expectedEpoch = status.epoch;
+        }
         link.rtt = Math.max(0,now - sent - (link.compat==='http' ? status.wait_ms || 0 : 0));
         if (Number.isFinite(status.server_ms) && (!Number.isFinite(link.clockOffset) ||
           link.rtt <= link.bestRtt || now - link.calibrated > 30000)) {
@@ -652,14 +742,23 @@ class LiveScreen {
         link.metrics = status.metrics;
         if (status.metrics?.pending && !status.metrics.repairing) link.waitingSince ??= now;
         else link.waitingSince = null;
-        link.confirmedFrame = status.ack;
+        if (!strict || (!link.reset && status.epoch === link.frame?.epoch)) {
+          if (!strict || (!status.syncing && status.ack && (status.ack===link.awaitingBase ||
+              status.ack===link.frame?.frame_id))) {
+            link.confirmedFrame = status.ack;
+            if (link.awaitingBase && status.healthy) {
+              link.awaitingBase = null;
+              this.log(link,'全帧绘制确认','已建立新基准');
+            }
+          }
+        }
         if (!link.probed) this.log(link,'收到通道探测响应','RTT '+Math.round(link.rtt)+' ms');
         link.probed = sent;
         if (status.healthy && status.sample > link.sample) {
           link.sample = status.sample;
           link.sampled = sent;
         }
-        link.ready = !!status.healthy;
+        link.ready = !!status.healthy && (!strict || (!status.syncing && status.epoch===link.frame?.epoch));
         if (link.ready && status.frame_id?.startsWith(link.id + '.')) {
           link.announcedVersion = Number(status.frame_id.split('.')[1]);
           if (link.announcedVersion > (link.paintedVersion || 0) && !link.reset) {
@@ -667,9 +766,10 @@ class LiveScreen {
             if (now - link.behindSince > 1600 && !link.parts && !link.pending) this.reset(link);
           }
         }
+        if (strict && link.ready && !link.wasHealthy) this.reportState(link,now);
         return;
       }
-      if (chunk[0] < 4 || chunk[0] > 7) throw Error();
+      if (!chunk.length || chunk[0] < 4 || chunk[0] > 7) throw Error();
       link.lastChunkAt = performance.now();
       if (!link.firstChunk) {
         link.firstChunk = true;
@@ -701,8 +801,20 @@ class LiveScreen {
           packet.set(part, pos);
           pos += part.length;
         }
-        await this.paint(link, packet);
-      }).catch(error => this.decodeFailed(link,error)).finally(() => {
+        let timer;
+        try {
+          await Promise.race([this.paint(link,packet),new Promise(resolve => {
+            timer = setTimeout(() => {
+              if (this.link===link && generation===link.decodeGeneration) this.lost(link,'画面解码未推进');
+              resolve();
+            },4500);
+          })]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }).catch(error => {
+        if (generation===link.decodeGeneration) this.decodeFailed(link,error);
+      }).finally(() => {
         link.pending--;
         link.queued -= size;
       });
@@ -713,14 +825,23 @@ class LiveScreen {
 
   async paint(link, bytes) {
     const generation = link.decodeGeneration;
-    const length = new DataView(bytes.buffer).getUint32(0);
+    const length = new DataView(bytes.buffer,bytes.byteOffset,bytes.length).getUint32(0);
     if (length > 65536 || length + 4 > bytes.length) throw Error();
     const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
+    const strict = link.options?.sync_protocol === 1;
+    if (strict && typeof header.sync_id !== 'string') throw Error();
+    if (strict && header.sync_id!==link.syncId) return;
     const {session_id, frame_id, base_frame_id, kind, screen, regions, pointer} = header;
     const {width, height} = screen;
     const version = Number(frame_id?.split('.')[1]);
     const full = base_frame_id === null;
     if (link.reset && !full) return;
+    if (strict && (typeof header.epoch!=='string' || !header.epoch ||
+        typeof header.mapping_id!=='string' || !header.mapping_id ||
+        (full && header.epoch===link.frame?.epoch) ||
+        (full && link.expectedEpoch && header.epoch!==link.expectedEpoch) ||
+        (!full && header.epoch!==link.frame?.epoch) ||
+        header.crc32!==payloadCRC(bytes,length+4))) throw Error();
     const {encoding} = header;
     const adaptive = !!link.options?.profile;
     if (session_id !== link.id || !['png','webp','h264'].includes(encoding) ||
@@ -730,7 +851,8 @@ class LiveScreen {
         ![screen.x, screen.y, width, height].every(Number.isSafeInteger) ||
         width <= 0 || height <= 0 || width * height > 67108864 || !Array.isArray(regions) ||
         regions.length > 256 || typeof frame_id !== 'string' || frame_id !== link.id + '.' + version ||
-        !Number.isSafeInteger(version) || (kind === 'frame' && version <= (link.paintedVersion || 0)) ||
+        !Number.isSafeInteger(version) || version <= 0 ||
+        (kind === 'frame' && version <= (link.paintedVersion || 0)) ||
         (full && (regions.length !== 1 || regions[0].slice(0,4).join() !== [0,0,width,height].join())) ||
         (!full && (!link.frame || base_frame_id !== link.frame.frame_id ||
          this.canvas.width !== width || this.canvas.height !== height ||
@@ -765,15 +887,17 @@ class LiveScreen {
       }
       if (pointer?.size) shape = await decode(pointer.size);
       if (generation !== link.decodeGeneration || this.link !== link) return;
+      if (link.reset && (!full || (link.expectedEpoch && header.epoch!==link.expectedEpoch))) return;
       if (offset !== bytes.length) throw Error();
       if (full && (!link.frame || this.canvas.width !== width || this.canvas.height !== height)) {
         this.canvas.width = this.pointer.width = width;
         this.canvas.height = this.pointer.height = height;
       }
-      if (full) link.reset = false;
       const ctx = this.canvas.getContext('2d', {alpha:false});
+      if (!ctx || ctx.isContextLost?.()) throw Error();
       for (const {x,y,w,h,bitmap} of images) ctx.drawImage(bitmap,x,y,w,h);
-      if (pointer) {
+      if (ctx.isContextLost?.()) throw Error();
+      if (pointer || full) {
         const ctx = this.pointer.getContext('2d');
         ctx.clearRect(0,0,width,height);
         if (shape) {
@@ -781,11 +905,21 @@ class LiveScreen {
           link.shape = shape;
           shape = null;
         }
-        if (pointer.visible && link.shape) {
+        if (pointer?.visible && link.shape) {
           ctx.drawImage(link.shape, pointer.x - pointer.hot_x, pointer.y - pointer.hot_y);
         }
       }
       if (kind === 'frame') {
+        if (full) {
+          link.reset = false;
+          if (strict) {
+            link.expectedEpoch = null;
+            link.resetAt = performance.now();
+            link.awaitingBase = frame_id;
+            link.confirmedFrame = null;
+            link.ready = false;
+          }
+        }
         if (link.frame && (link.frame.epoch !== header.epoch || link.frame.mapping_id !== header.mapping_id)) {
           link.confirmedFrame = null;
         }
@@ -805,8 +939,13 @@ class LiveScreen {
           tree:{status:'unavailable', nodes:[], window:'', content:{}}};
         link.frame.display_age_ms = this.frameAge(link,link.frameAt);
         const ack = adaptive ? [session_id,header.version,frame_id].join(':') : frame_id;
-        link.channel.send('ack:' + ack);
         this.onFrame(link.frame);
+        if (this.link!==link || generation!==link.decodeGeneration) return;
+        link.channel.send('ack:' + ack);
+        if (strict && full) {
+          this.reportState(link);
+          if (link.compat!=='http') link.channel.send('ping:'+Math.floor(performance.now()));
+        }
       }
     } finally {
       shape?.close();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DotBridge V6.2 · Windows 远程控制台</title>
+  <title>DotBridge V6.3 · Windows 远程控制台</title>
   <link rel="icon" href="/static/mark.svg">
   <link rel="stylesheet" href="/static/style.css">
   <script defer src="/static/transport.js"></script>
@@ -31,11 +31,12 @@
     <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h6m5 0h7M3 17h10m5 0h3"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
     <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
     <symbol id="signal" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+    <symbol id="sync" viewBox="0 0 24 24"><path d="M20 4v6h-6M4 20v-6h6M4.6 9a8 8 0 0 1 14.7-1L20 10M4 14l.7 2a8 8 0 0 0 14.7-1"/></symbol>
   </svg>
   <header>
     <div class="bar">
       <span class="brand"><img src="/static/mark.svg" width="32" height="32" alt="">DotBridge</span>
-      <span class="subtitle">Windows 工作台 · V6.2</span>
+      <span class="subtitle">Windows 工作台 · V6.3</span>
       <div id="modes" class="segment" role="group" aria-label="操作模式" hidden>
         <button id="aiMode" aria-pressed="true">AI 模式</button>
         <button id="manualMode" aria-pressed="false">人工模式</button>
@@ -106,6 +107,7 @@
             <span id="streamRate"></span>
             <span id="streamTotal"></span>
           </div>
+          <button id="syncLatest" title="重新采集整个桌面并替换实时画面" hidden disabled><svg aria-hidden="true"><use href="#sync"/></svg>同步最新画面</button>
           <button id="readTree" class="accent" aria-controls="inspector" aria-expanded="false" disabled><svg><use href="#tree"/></svg>读取控件树</button>
         </div>
         <div id="viewport">
@@ -131,7 +133,7 @@
           <span id="version"></span>
           <div class="spacer"></div>
           <button class="plain" id="boxZoom" aria-pressed="false" title="拖动框选区域，打开只读原图"><svg><use href="#crop"/></svg>框选放大</button>
-          <button class="plain" id="openHD">高清观察</button>
+          <button class="plain" id="openHD" title="查看只读原图，保留当前实时画面">高清观察</button>
           <button id="smaller" class="plain" aria-label="缩小" title="缩小">−</button>
           <button id="fit" class="plain" title="适应窗口" aria-label="适应窗口">适应</button>
           <button id="larger" class="plain" aria-label="放大" title="放大">+</button>

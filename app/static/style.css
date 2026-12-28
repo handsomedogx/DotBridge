@@ -391,7 +391,7 @@ aside { gap:12px }
   #streamStats { gap:4px 8px }
   #streamTotal { padding-left:8px }
 }
-@container preview (max-width: 920px) {
+@container preview (max-width: 1060px) {
   #preview .toolbar { row-gap:5px }
   #streamStats { order:1; width:100%; justify-content:end; font-size:12px }
 }
@@ -403,6 +403,13 @@ aside { gap:12px }
 #profilePicker:has(#streamProfile:disabled) { opacity:.6 }
 #streamAge { color:#c2cecf }
 #captureState[data-state=offline] { color:var(--red) }
+#captureState[data-state=recovering] { color:#ffc98f }
+#syncLatest { height:32px; padding-inline:10px; font-size:13px; color:#bbd9f6; border-color:#40586a }
+#syncLatest[aria-busy=true] { opacity:1; color:#ffc98f }
+@media (prefers-reduced-motion:no-preference) {
+  #syncLatest[aria-busy=true] svg { animation:syncSpin 1.2s linear infinite }
+}
+@keyframes syncSpin { to { transform:rotate(360deg) } }
 #captureState[data-delayed=true], .quality .delayed { color:#ffc98f }
 .quality { display:grid; gap:12px; padding:13px 15px; background:#10161b;
   border:1px solid var(--edge); border-radius:9px }
