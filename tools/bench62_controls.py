@@ -1,8 +1,13 @@
 """Disposable WSS fixtures, imported only after selecting the application version."""
 
 import ctypes as ct
+import subprocess
+import time
+from contextlib import contextmanager
 from ctypes import wintypes as wt
 
+from app.adapters.windows import _ENUM_PROC
+from tools.apps import find_window
 from tools.lab import wait
 from tools.target_lab import (
     LabTarget,
@@ -11,7 +16,6 @@ from tools.target_lab import (
     click,
     edge,
     node,
-    target,
     tree,
 )
 
@@ -96,12 +100,53 @@ def dispatch(page, desktop, record, action, effect):
     return result
 
 
+@contextmanager
+def new_calculator(desktop):
+    """Retain even hidden handles in the exclusion set; never reuse a user window."""
+    previous = set()
+
+    @_ENUM_PROC
+    def collect(hwnd, _):
+        previous.add(hwnd)
+        return True
+
+    if not desktop._user.EnumWindows(collect, 0):
+        raise RuntimeError("Cannot identify previously open windows")
+    subprocess.Popen(["calc.exe"])
+
+    def fresh():
+        current = find_window(desktop, True)
+        return current if current and current[0] not in previous else None
+
+    hwnd, pid = wait(fresh)
+    identity = desktop._window_identity(hwnd)
+    if not identity or hwnd in previous:
+        raise RuntimeError("Calculator window is not new")
+    desktop.permitted = (hwnd, pid)
+    try:
+        time.sleep(0.75)
+        desktop.verify()
+        yield
+    finally:
+        desktop.permitted = None
+        if hwnd not in previous and any(
+            w["hwnd"] == hwnd
+            and w["pid"] == pid
+            and w["identity"] == identity
+            and w["title"] in ("Calculator", "计算器")
+            for w in desktop.windows()
+        ):
+            desktop._user.PostMessageW(hwnd, 0x10, 0, 0)
+
+
 def digits(page, desktop, record):
     sequence = "75555558"
     expected = ""
     for digit in sequence:
         controls = tree(page)
         screen = calc_result(controls)
+        if not expected and "".join(c for c in screen["name"] if c.isdecimal()) != "0":
+            raise RuntimeError("The new calculator was not blank")
         x, y, w, h = box(screen["bounds"])
         pad = min(225, max(0, x - desktop.verify().rect[0] - 18))
         if digit == "7":
@@ -149,7 +194,7 @@ def run_app(args, case, pw, row, api):
     try:
         with (
             (
-                target(desktop, True) if case == "calculator" else edge(pw, desktop)
+                new_calculator(desktop) if case == "calculator" else edge(pw, desktop)
             ) as test,
             api.capture_times(args.version) as stamps,
             api.instrumented(pw, desktop, DxgiCapture, row) as page,
