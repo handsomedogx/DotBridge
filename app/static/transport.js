@@ -40,7 +40,6 @@ async function requestJson(path, options, timeout = 12000) {
     }
     if (!response.ok) {
       const detail = data.detail;
-      if (['stale_frame','duplicate_action','action_failed'].includes(detail)) frameEnd = 0;
       if (status === 423) updateLease({state:'free', seconds:0});
       const field = data.errors?.[0]?.field;
       throw new ApiError(status + ' · ' + (field ? field + ' · ' : '') + (messages[detail] || '请求失败，请检查服务'), status, detail === 'duplicate_action');

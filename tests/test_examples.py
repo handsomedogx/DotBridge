@@ -19,8 +19,8 @@ def test_examples_and_validation(page, console):
     page.goto(origin)
     page.get_by_label("访问口令", exact=True).fill(PASSWORD)
     page.get_by_role("button", name="登录", exact=True).click()
-    for field in ("acquire", "capture", "aiMode"):
-        page.locator("#" + field).click()
+    page.locator("#acquire").click()
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
     command = page.locator("#command")
     validation = page.locator("#validation")
     run = page.locator("#executeCommand")
@@ -37,7 +37,7 @@ def test_examples_and_validation(page, console):
         pw.expect(run).to_be_enabled()
 
     for value, path in (
-        ({"type": "click", "x": 1600, "y": 10}, "x"),
+        ({"type": "click", "x": 3200, "y": 10}, "x"),
         ({"type": "click", "x": 0}, "y"),
         ({"type": "click", "x": 0, "y": 8, "count": True}, "count"),
         ({"type": "scroll", "x": 1, "y": 9, "steps": 0}, "steps"),

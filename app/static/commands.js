@@ -40,9 +40,9 @@ function checkStep(a, prefix, batch) {
   if (['click','scroll','drag','move'].includes(a.type)) {
     for (const axis of a.type === 'drag' ? ['x','y','to_x','to_y'] : ['x','y']) {
       if (!Number.isInteger(a[axis])) fail(axis, '必填，请使用整数');
-      if (!frame) fail(axis, '请先获取截图以检查坐标');
+      if (!frame) fail(axis, '请等待画面同步以检查坐标');
       const max = (axis.endsWith('x') ? frame.width : frame.height) - 1;
-      if (a[axis] < 0 || a[axis] > max) fail(axis, '图片坐标范围为 0–' + max);
+      if (a[axis] < 0 || a[axis] > max) fail(axis, '画面坐标范围为 0–' + max);
     }
     if ('count' in a && ![1,2].includes(a.count)) fail('count', '单击填 1，双击填 2');
     if ('button' in a && !['left','right','middle'].includes(a.button)) fail('button', '允许 left、right、middle');
@@ -80,7 +80,11 @@ function checkStep(a, prefix, batch) {
   }
 }
 
-let commandReady = false;
+let commandReady = false, commandFrame = null;
+function bindCommand() {
+  commandFrame = frame?.frame_id;
+  checkCommand();
+}
 function parseCommand() {
   let value;
   try { value = JSON.parse($('command').value); }
@@ -100,6 +104,7 @@ function parseCommand() {
 function checkCommand() {
   if (!csrf && $('examples').open) $('examples').close();
   commandReady = false;
+  $('confirmFrame').hidden = true;
   const label = $('validation');
   label.className = '';
   if (!$('command').value.trim()) label.textContent = '可填入单个动作或最多 8 步的数组';
@@ -107,7 +112,10 @@ function checkCommand() {
     try {
       const steps = parseCommand();
       label.textContent = steps.length === 1 ? labels[steps[0].type] : steps.length + ' 个动作 · 逐步校验';
-      commandReady = true;
+      if (steps.some(step => 'x' in step) && frame.frame_id !== commandFrame) {
+        label.textContent = '画面已更新，请核对坐标';
+        $('confirmFrame').hidden = false;
+      } else commandReady = true;
     } catch (error) {
       label.textContent = error.message;
       label.className = 'error';
@@ -116,9 +124,10 @@ function checkCommand() {
   $('command').setAttribute('aria-invalid', String(!commandReady && !!$('command').value.trim()));
   $('executeCommand').disabled = pending || !valid() || !commandReady;
 }
-$('command').oninput = checkCommand;
+$('command').oninput = bindCommand;
+$('confirmFrame').onclick = bindCommand;
 $('executeCommand').onclick = () => {
-  try { send(parseCommand()); } catch (error) { report(error); }
+  try { if (commandReady) send(parseCommand()); } catch (error) { report(error); }
 };
 
 function makeExample(name, value, note) {
@@ -153,7 +162,7 @@ function makeExample(name, value, note) {
   fill.className = 'accent';
   fill.onclick = () => {
     $('command').value = code.textContent;
-    checkCommand();
+    bindCommand();
     $('examples').close();
     $('command').focus();
   };
@@ -174,7 +183,7 @@ $('example').onclick = () => {
     makeExample('元素操作', target,
       'element_id 必须来自当前画面的控件树。控件详情会列出可用动作，set_value 还需填写 value。'),
     makeExample('单击', {type:'click', x, y},
-      'x、y 为截图左上角起算的整数像素坐标，起点为 (0, 0)。button 默认为 left，可改为 right 或 middle。'),
+      'x、y 为画面左上角起算的整数像素坐标，起点为 (0, 0)。button 默认为 left，可改为 right 或 middle。'),
     makeExample('双击', {type:'click', x, y, count:2},
       'count 为 1 表示单击，2 表示双击。双击只需提交一次命令。'),
     makeExample('键盘', {type:'key', keys:['ctrl','a']},
@@ -183,7 +192,7 @@ $('example').onclick = () => {
       'text 为 1–2000 个字符的字符串，将发送到当前焦点窗口。换行写作 \\n。'),
     makeExample('批量按键', [...'157'].map(key => ({type:'key', keys:[key]})),
       '数组最多 8 步，可混合动作。意外的焦点或界面变化会暂停执行。'),
-    makeExample('移动悬停', {type:'move',x,y}, '移动到图片坐标，不按下鼠标。'),
+    makeExample('移动悬停', {type:'move',x,y}, '移动到画面坐标，不按下鼠标。'),
     makeExample('拖拽', {type:'drag', x, y, to_x:Math.floor(x/2), to_y:y, duration_ms:300, button:'left'},
       '起点和终点均在同一张图片内。duration_ms 为 50–1000 毫秒，按钮可用 left 或 right。'),
     makeExample('水平滚动', {type:'scroll',x,y,axis:'horizontal',steps:3},
