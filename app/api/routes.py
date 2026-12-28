@@ -125,6 +125,10 @@ def routes(bridge: Bridge, public_origin=None):
     def clipboard(ref: ActionReference, session: Current):
         return bridge.clipboard(session, ref.action_id)
 
+    @router.post("/control/renew")
+    async def renew_lease(body: TreeRequest, session: Current):
+        return bridge.renew_live(session, body.frame_id)
+
     @router.post("/control/{command}")
     def control(
         command: Literal["acquire", "release", "stop"], session: Current, body: Body

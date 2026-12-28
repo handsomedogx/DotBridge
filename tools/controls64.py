@@ -183,6 +183,7 @@ def run(cases):
                                 "/api/tree",
                                 "/api/control/acquire",
                                 "/api/control/release",
+                                "/api/control/renew",
                                 "/api/live/connect",
                                 "/api/live/diagnostics",
                             },

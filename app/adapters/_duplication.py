@@ -5,7 +5,6 @@ All returned COM pointers, acquired frames and mappings have lexical owners.
 """
 
 import ctypes as ct
-import time
 from contextlib import ExitStack, contextmanager
 from ctypes import wintypes as wt
 from uuid import UUID
@@ -219,22 +218,18 @@ class Output:
     @contextmanager
     def acquire(self, timeout_ms, *, first):
         resource, info = _P(), _Frame()
-        deadline = time.monotonic() + 1.0
-        while True:
-            hr = _acquire(
-                self.dupe,
-                100 if first else timeout_ms,
-                ct.byref(info),
-                ct.byref(resource),
-            )
-            if hr & 0xFFFFFFFF != _WAIT_TIMEOUT:
-                _check(hr)
-                break
-            if not first:
-                yield None
-                return
-            if time.monotonic() >= deadline:
-                raise RuntimeError("dxgi_first_frame_timeout")
+        # An unchanged output need not produce a presentation. Never wait for
+        # desktop activity here: the capture owner can seed its cache via MSS.
+        hr = _acquire(
+            self.dupe,
+            min(40, timeout_ms) if first else timeout_ms,
+            ct.byref(info),
+            ct.byref(resource),
+        )
+        if hr & 0xFFFFFFFF == _WAIT_TIMEOUT:
+            yield None
+            return
+        _check(hr)
         try:
             yield info, resource
         finally:

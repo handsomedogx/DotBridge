@@ -105,10 +105,12 @@ $('streamProfile').onchange = () => {
 };
 
 $('syncLatest').onclick = () => {
-  if (!mine() || pending || !live.canSync?.()) return;
+  if (!mine() || pending || (streaming && !live.canSync?.())) return;
   press = null;
   stopSelection();
-  live.reset(live.link,true);
+  if (!streaming) startScreen();
+  else live.reset(live.link,true);
+  render();
 };
 
 const compatToggle = $('compatMode');
@@ -398,8 +400,8 @@ function render() {
   $('acquire').disabled = pending || lease === 'busy';
   $('release').disabled = !mine();
   $('streamProfile').disabled = !canChangeConnection();
-  const syncing = !!(live.link?.reset || live.link?.awaitingBase);
-  $('syncLatest').disabled = pending || !mine() || !live.canSync?.();
+  const syncing = !!(live.link?.queuedSync || live.link?.reset || live.link?.awaitingBase);
+  $('syncLatest').disabled = pending || !mine() || (streaming && !live.canSync?.());
   $('syncLatest').setAttribute('aria-busy', String(syncing));
   if (compatToggle && !compatToggle.hidden) {
     const selected = isCompatMode(live.mode);
@@ -1045,3 +1047,33 @@ window.addEventListener('pagehide', clearFrame);
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();
 });
+
+// Editing a pending batch can be activity even before any command reaches
+// the server. Consume each activity once. Probes and screen updates do not count.
+let leaseActivity = null;
+function noteLeaseActivity(event) {
+  const link = live.link;
+  if (event.isTrusted && !document.hidden && mine() && link?.confirmedFrame && live.healthy(link)) {
+    leaseActivity = {id:link.id, epoch:link.frame.epoch, at:performance.now()};
+  }
+}
+for (const name of ['pointerdown','keydown','wheel','input']) {
+  document.addEventListener(name, noteLeaseActivity, {capture:true, passive:true});
+}
+document.addEventListener('visibilitychange', () => { leaseActivity = null; });
+
+async function renewActiveLease() {
+  const activity = leaseActivity, link = live.link;
+  leaseActivity = null;
+  if (!activity || !link || activity.id !== link.id || activity.epoch !== link.frame?.epoch ||
+      performance.now()-activity.at > 15000 || document.hidden || pending || !csrf ||
+      !mine() || !link.confirmedFrame || !live.healthy(link)) return;
+  const version = revision;
+  try {
+    const control = await api('control/renew', {frame_id:link.confirmedFrame});
+    if (version === revision && link === live.link && mine()) updateLease(control);
+  } catch {
+    // Never retry a stale renewal. Only explicit acquisition can take control.
+  }
+}
+setInterval(renewActiveLease, 15000);

@@ -178,6 +178,24 @@ class Bridge:
         self.require_owner(session)
         self.until = min(self.now() + self.config.lease_ttl, session.expires)
 
+    def renew_live(self, session, frame_id):
+        # This path can only extend the existing owner's lease. An old post
+        # cannot reacquire after expiry, survive a replacement stream or move
+        # across a reset (which discards all prior frame acknowledgements).
+        self.require_owner(session)
+        live = self.live
+        if (
+            not live
+            or live.owner is not session
+            or not live.healthy()
+            or not live.ack
+            or not frame_id.startswith(live.id + ".")
+        ):
+            raise HTTPException(409, "stale_frame")
+        live.history.lookup(frame_id, self.now())
+        self.renew(session)
+        return self.lease(session)
+
     def screen(self, session, options: Snapshot, *, observe=False):
         self.require_owner(session)
         if session.streaming and not observe:

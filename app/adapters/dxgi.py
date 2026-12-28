@@ -1,6 +1,5 @@
 """DXGI changes in virtual desktop pixels. One owner thread per capture session."""
 
-import time
 from contextlib import ExitStack
 
 import numpy as np
@@ -184,12 +183,33 @@ class _Pointer:
         return result
 
 
+def _capture_baseline(device):
+    """Read only the current, unlocked interactive desktop in physical pixels."""
+    from mss.exception import ScreenShotError
+
+    from app.adapters.windows import WindowsAdapter
+    from app.portable.windows import desktop_available
+
+    if not desktop_available():
+        raise RuntimeError("desktop_unavailable")
+    adapter = WindowsAdapter()
+    try:
+        image = adapter.capture(device["screen"])
+        if not desktop_available() or adapter.device() != device:
+            raise RuntimeError("dxgi_desktop_changed")
+    except ScreenShotError:
+        raise RuntimeError("mss_baseline_failed") from None
+    return image
+
+
 class DxgiCapture:
     """Single-owner desktop duplicator. Discard and reconstruct on any error."""
 
     def __init__(self, device):
         self._stack = ExitStack()
         self._first = True
+        self.baseline_source = None
+        self._device = device
         self.damage = []
         self._pointer = _Pointer()
         screen = device["screen"]
@@ -205,34 +225,57 @@ class DxgiCapture:
         self._pixels = np.zeros((h, w), dtype=np.uint32)
         try:
             self._outputs = open_outputs(self._stack, device["monitors"])
+            self._pending = set(range(len(self._outputs)))
         except BaseException:
             self.close()
             raise
 
-    def _poll_output(self, output, timeout_ms):
+    def _poll_output(self, index, output, timeout_ms):
         x, y = output.x - self._x, output.y - self._y
-        full = (0, 0, output.width, output.height)
-        started = time.monotonic()
+        # The first acquire can be a mouse announcement with an undefined
+        # texture. Drain one already queued presentation, without waiting.
         while True:
             with output.acquire(timeout_ms, first=self._first) as frame:
-                if frame is None:  # A successful DXGI timeout is a static desktop.
+                if frame is None:
                     return []
                 info, resource = frame
                 self._pointer.update(output, info, x, y)
-                if self._first and not info.present:
-                    # The first acquire often only announces the pointer and
-                    # returns an uninitialized (black) texture.
-                    if time.monotonic() - started > 1:
-                        raise RuntimeError("dxgi_first_frame_timeout")
-                    continue
-                boxes = [full] if self._first else output.candidates(info)
+                if not info.present:
+                    if self._first and timeout_ms:
+                        timeout_ms = 0
+                        continue
+                    return []
+                if index in self._pending:
+                    boxes = [(0, 0, output.width, output.height)]
+                else:
+                    boxes = output.candidates(info)
                 if not boxes:
                     return []
-                boxes = _merge(boxes) if len(boxes) <= 64 else [full]
+                boxes = (
+                    _merge(boxes)
+                    if len(boxes) <= 64
+                    else [(0, 0, output.width, output.height)]
+                )
                 with output.read(resource, boxes) as surface:
-                    return _compare(
+                    changed = _compare(
                         self._pixels, surface, boxes, x, y, self._first, self.damage
                     )
+                self._pending.discard(index)
+                return changed
+
+    def _seed(self):
+        # If even one monitor timed out, take one consistent snapshot for
+        # the entire virtual desktop. Dirty rectangles may refer to a DXGI
+        # surface older than this capture. Compare the next real presentation
+        # of each output in full once before trusting incremental metadata.
+        image = _capture_baseline(self._device)
+        if image.mode != "RGB" or image.size != self._pixels.shape[::-1]:
+            raise RuntimeError("mss_baseline_invalid")
+        raw = np.frombuffer(image.tobytes("raw", "BGRX"), dtype=np.uint32)
+        self._pixels[:] = raw.reshape(self._pixels.shape)
+        self._pending.update(range(len(self._outputs)))
+        self.baseline_source = "mss"
+        return [(0, 0, image)]
 
     def poll(self, timeout_ms: int):
         self.damage = []
@@ -241,9 +284,16 @@ class DxgiCapture:
         if type(timeout_ms) is not int or not 0 <= timeout_ms <= 1000:
             raise ValueError("dxgi_timeout")
         changed = []
-        for output in self._outputs:
-            changed.extend(self._poll_output(output, timeout_ms // len(self._outputs)))
-        patches = _patches(self._pixels, changed, self._first)
+        for index, output in enumerate(self._outputs):
+            changed.extend(
+                self._poll_output(index, output, timeout_ms // len(self._outputs))
+            )
+        if self._first and self._pending:
+            patches = self._seed()
+        else:
+            patches = _patches(self._pixels, changed, self._first)
+            if self._first:
+                self.baseline_source = "dxgi"
         self._first = False
         # Full frames resize (and clear) both Canvas layers. Reapply pointer
         # position even when a large animation did not move the mouse.

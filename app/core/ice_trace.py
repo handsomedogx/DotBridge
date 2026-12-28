@@ -57,15 +57,20 @@ class IceTrace:
         self.ref = secrets.token_hex(4)  # unrelated to the stream ID and login
         self.events = []
         self.seen = set()
+        self.sequence = 0
 
     def add(self, event, detail="", *, error=False, once=False):
         # All call sites pass fixed labels, counts and protocol state enums only.
-        if (once and event in self.seen) or len(self.events) >= 64:
+        if once and event in self.seen:
             return
         self.seen.add(event)
+        self.sequence += 1
+        if len(self.events) >= 64:
+            self.events.pop(0)
         elapsed = round((time.monotonic() - self.started) * 1000)
         self.events.append(
             {
+                "seq": self.sequence,
                 "at": datetime.now().strftime("%H:%M:%S"),
                 "elapsed": elapsed,
                 "event": event,

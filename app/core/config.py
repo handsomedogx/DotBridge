@@ -39,7 +39,7 @@ class Settings:
     password: str = field(repr=False)
     port: int = 18765
     session_ttl: int = 3600
-    lease_ttl: int = 90
+    lease_ttl: int = 300
     frame_ttl: int = 30
     allowed_mail: str | None = None
     cf_tunnel_token: str = field(default="", repr=False)
@@ -150,7 +150,8 @@ class Settings:
         if not 1024 <= self.port <= 65535:
             raise ValueError("Invalid port")
         if not (
-            1 <= self.frame_ttl <= self.lease_ttl <= 300
+            1 <= self.frame_ttl <= min(self.lease_ttl, 300)
+            and self.lease_ttl <= 1800
             and self.lease_ttl <= self.session_ttl <= 86400
         ):
             raise ValueError("Invalid frame, lease or session lifetime")

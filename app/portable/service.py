@@ -131,6 +131,7 @@ class Service:
         settings = Settings(
             password=profile.password_hash,
             port=profile.port,
+            lease_ttl=profile.lease_ttl,
             portable=True,
             rtc_enabled=False,
             default_mode=profile.default_mode,

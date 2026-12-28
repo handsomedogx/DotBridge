@@ -40,6 +40,7 @@ def window(monkeypatch, interpreter):
         "minimized": False,
         "recover": True,
         "default_mode": "ai",
+        "lease_ttl": 300,
         "message": "已就绪",
     }
     monkeypatch.setattr(ui.Window, "_tray", lambda self: None)
@@ -90,10 +91,12 @@ def test_tunnel_and_bitrate(window, monkeypatch):
     window.open_public()
     launch.assert_called_once_with("https://desk.example.org")
     window.mode.set("balanced")
+    assert window.lease_ttl.get() == 300
+    window.lease_ttl.set(600)
     window.flags["minimized"].set(True)
     window.save_settings()
     window.controller.save_settings.assert_called_once_with(
-        False, True, True, "balanced"
+        False, True, True, "balanced", 600
     )
 
 

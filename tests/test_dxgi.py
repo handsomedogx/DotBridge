@@ -1,7 +1,9 @@
 """Synthetic DXGI surfaces and metadata. No real input or desktop access."""
 
+import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -27,7 +29,6 @@ class Surface:
     @contextmanager
     def acquire(self, timeout, first):
         if not self.frames:
-            assert not first
             yield None
             return
         try:
@@ -51,6 +52,9 @@ class Surface:
 
 
 def capture(monkeypatch, *outputs):
+    monkeypatch.setattr(
+        dxgi, "_capture_baseline", lambda _: pytest.fail("unexpected fallback")
+    )
     screen = {"x": -60, "y": 0, "width": 160, "height": 100}
     monitors = [
         {"x": o.x, "y": o.y, "width": o.width, "height": o.height} for o in outputs
@@ -220,3 +224,139 @@ def test_layout_change_and_acquisition_errors_fail_closed(monkeypatch):
     with pytest.raises(OSError, match="access lost"):
         cap.poll(0)
     assert out.released == 2
+
+
+def test_native_timeout_is_a_single_bounded_wait_and_other_errors_propagate(
+    monkeypatch,
+):
+    out = sdk.Output.__new__(sdk.Output)
+    out.dupe = object()
+    waits = []
+
+    def acquire(dupe, wait, info, resource):
+        waits.append(wait)
+        return sdk.ct.c_int32(sdk._WAIT_TIMEOUT).value
+
+    monkeypatch.setattr(sdk, "_acquire", acquire)
+    with out.acquire(1000, first=True) as frame:
+        assert frame is None
+    with out.acquire(17, first=False) as frame:
+        assert frame is None
+    assert waits == [40, 17]
+    monkeypatch.setattr(sdk, "_acquire", lambda *_: sdk.ct.c_int32(0x887A0026).value)
+    with pytest.raises(OSError, match="887a0026"), out.acquire(40, first=True):
+        pytest.fail("Access loss cannot fall back to a different desktop")
+
+
+@pytest.mark.parametrize("pointer_frames", [0, 1, 2])
+def test_no_present_seeds_once_then_real_dxgi_reconciles_and_resumes_deltas(
+    monkeypatch, pointer_frames
+):
+    out = Surface()
+    cap = capture(monkeypatch, out)
+    for _ in range(pointer_frames):
+        out.present(present=False)
+    calls = []
+
+    def seed(device):
+        calls.append(device["screen"])
+        return Image.new("RGB", (160, 100), (0x11, 0x22, 0x33))
+
+    monkeypatch.setattr(dxgi, "_capture_baseline", seed)
+    ((x, y, initial),), _ = cap.poll(40)
+    assert (x, y, initial.size) == (0, 0, (160, 100))
+    assert calls == [{"x": -60, "y": 0, "width": 160, "height": 100}]
+    assert cap.baseline_source == "mss"
+    assert not out.reads and out.released == pointer_frames
+    assert initial.getpixel((50, 30)) == (0x11, 0x22, 0x33)
+    assert cap.damage == []
+    out.present(present=False)
+    for _ in range(100):
+        assert cap.poll(40) == ([], None)
+        assert cap.damage == []
+    assert len(calls) == 1 and not out.reads
+
+    # The initial DXGI dirty region omits an update relative to MSS.
+    out.image[:] = 0xFF112233
+    out.image[20, 30] = 0xFFFF0000
+    out.present((1, 2, 3, 4))
+    ((x, y, patch),), _ = cap.poll(40)
+    assert out.reads == [[(0, 0, 160, 100)]]
+    assert (x, y, patch.size, patch.getpixel((0, 0))) == (30, 20, (1, 1), (255, 0, 0))
+    assert initial.getpixel((30, 20)) == (0x11, 0x22, 0x33)
+    assert len(cap.damage) == 1 and cap.damage[0][2].sum() == 1
+    out.present((1, 2, 3, 4))
+    assert cap.poll(40) == ([], None)
+    assert out.reads[-1] == [(1, 2, 3, 4)]
+    assert len(calls) == 1
+
+
+def test_one_idle_monitor_requires_a_complete_virtual_desktop_baseline(monkeypatch):
+    left, right = Surface(width=60), Surface(x=10, width=90)
+    cap = capture(monkeypatch, left, right)
+    left.image[:] = 0xFFFFFF
+    left.present()
+    snapshot = Image.new("RGB", (160, 100))
+    snapshot.paste("#332211", (0, 0, 60, 100))
+    snapshot.paste("#778899", (70, 0, 160, 100))
+    monkeypatch.setattr(dxgi, "_capture_baseline", lambda _: snapshot.copy())
+    ((_, _, screen),), _ = cap.poll(40)
+    assert screen.tobytes() == snapshot.tobytes()
+    assert cap.baseline_source == "mss"
+    left.image[:] = 0x332211
+    right.image[:] = 0x778899
+    left.present((1, 1, 2, 2))
+    right.present((1, 1, 2, 2))
+    assert cap.poll(40) == ([], None)
+    assert left.reads[-1] == [(0, 0, 60, 100)]
+    assert right.reads[-1] == [(0, 0, 90, 100)]
+    assert cap.damage == []
+
+
+def test_bad_fallback_never_publishes_a_blank_base(monkeypatch):
+    out = Surface()
+    cap = capture(monkeypatch, out)
+    monkeypatch.setattr(dxgi, "_capture_baseline", lambda _: Image.new("RGB", (80, 50)))
+    with pytest.raises(RuntimeError, match="mss_baseline_invalid"):
+        cap.poll(40)
+    assert cap.baseline_source is None
+    out.present()
+    ((_, _, first),), _ = cap.poll(40)
+    assert first.size == (160, 100) and cap.baseline_source == "dxgi"
+
+
+@pytest.mark.parametrize(
+    "availability, same_layout, expected",
+    [
+        ([False], True, "desktop_unavailable"),
+        ([True, False], True, "dxgi_desktop_changed"),
+        ([True, True], False, "dxgi_desktop_changed"),
+        ([True, True], True, None),
+    ],
+)
+def test_mss_requires_same_interactive_desktop_and_layout(
+    monkeypatch, availability, same_layout, expected
+):
+    device = {"screen": {"x": -60, "y": 0, "width": 160, "height": 100}}
+    adapter = Mock()
+    adapter.device.return_value = device if same_layout else {}
+    adapter.capture.return_value = Image.new("RGB", (160, 100))
+    monkeypatch.setitem(
+        sys.modules,
+        "app.adapters.windows",
+        SimpleNamespace(WindowsAdapter=lambda: adapter),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "app.portable.windows",
+        SimpleNamespace(desktop_available=Mock(side_effect=availability)),
+    )
+    if expected:
+        with pytest.raises(RuntimeError, match=expected):
+            dxgi._capture_baseline(device)
+    else:
+        assert dxgi._capture_baseline(device) is adapter.capture.return_value
+    if availability[0]:
+        adapter.capture.assert_called_once_with(device["screen"])
+    else:
+        adapter.capture.assert_not_called()

@@ -119,6 +119,7 @@ class Controller:
                 "minimized": p.minimized,
                 "recover": p.recover,
                 "default_mode": p.default_mode,
+                "lease_ttl": p.lease_ttl,
                 "message": self.message,
             }
 
@@ -165,7 +166,9 @@ class Controller:
             )
             self._note("已保存固定隧道配置")
 
-    def save_settings(self, autostart_enabled, minimized, recover, default_mode):
+    def save_settings(
+        self, autostart_enabled, minimized, recover, default_mode, lease_ttl
+    ):
         with self.lock:
             p = self.profile
             changed = p.autostart != autostart_enabled
@@ -186,8 +189,10 @@ class Controller:
                         minimized=minimized,
                         recover=recover,
                         default_mode=default_mode,
+                        lease_ttl=lease_ttl,
                     ),
-                    cycle=(p.default_mode, p.recover) != (default_mode, recover),
+                    cycle=(p.default_mode, p.recover, p.lease_ttl)
+                    != (default_mode, recover, lease_ttl),
                 )
             except Exception:
                 if changed:

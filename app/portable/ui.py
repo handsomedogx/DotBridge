@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox
 from PIL import ImageTk
 
 from .icon import icon
+from .store import LEASE_OPTIONS
 
 BG, PANEL, LINE, INPUT = "#0c131b", "#141f2b", "#2a3948", "#0e1721"
 TEXT, MUTED, MINT, GOLD = "#edf4f8", "#a4b6c8", "#73e5bd", "#f9c27c"
@@ -351,13 +352,26 @@ class Window:
         )
         row = self.frame(area)
         row.pack(fill="x")
-        for i, (key, text) in enumerate(MODES.items()):
-            row.columnconfigure(i, weight=1, uniform="mode")
+        self._choices(row, self.mode, MODES.items())
+        row = self.frame(area)
+        row.pack(side="bottom", fill="x", pady=(self.px(11), 0))
+        self.label(row, "控制租约", 13, TEXT).pack(side="left")
+        self.lease_ttl = tk.IntVar(self.root, state["lease_ttl"])
+        options = self.frame(row)
+        options.pack(side="left", fill="x", expand=True, padx=self.px(10))
+        self._choices(
+            options, self.lease_ttl, [(n, f"{n / 60:g} 分") for n in LEASE_OPTIONS]
+        )
+        self.button(row, "保存设置", self.save_settings).pack(side="right")
+
+    def _choices(self, row, variable, items):
+        for i, (key, text) in enumerate(items):
+            row.columnconfigure(i, weight=1, uniform="choice")
             tk.Radiobutton(
                 row,
                 text=text,
                 value=key,
-                variable=self.mode,
+                variable=variable,
                 indicatoron=False,
                 font=self.font(12, True),
                 bg=INPUT,
@@ -369,11 +383,9 @@ class Window:
                 highlightthickness=0,
                 relief="flat",
                 cursor="hand2",
+                padx=0,
                 pady=self.px(6),
             ).grid(row=0, column=i, sticky="ew", padx=1)
-        self.button(area, "保存设置", self.save_settings).pack(
-            anchor="e", side="bottom", pady=(self.px(11), 0)
-        )
 
     def _render(self, status):
         old = self.status
@@ -453,6 +465,7 @@ class Window:
             self.flags["minimized"].get(),
             self.flags["recover"].get(),
             self.mode.get(),
+            self.lease_ttl.get(),
         )
 
     def toggle(self):
@@ -518,6 +531,7 @@ class Window:
             for key, flag in self.flags.items():
                 flag.set(self.status[key])
             self.mode.set(self.status["default_mode"])
+            self.lease_ttl.set(self.status["lease_ttl"])
 
     def open_public(self):
         status = self.controller.snapshot()

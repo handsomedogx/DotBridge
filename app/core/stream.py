@@ -421,10 +421,15 @@ class ScreenStream:
         if data == "reset" or data.startswith("reset:"):
             self.client_reset(data[6:] if data != "reset" else None)
         elif data.startswith("ack:"):
+            baseline = self.delivery.base is None
             if self.delivery.ack(data[4:]):
                 self.ack = self.history.ack
                 self.observation_ready.set()
-                self.trace.add("收到画面确认", once=True)
+                if baseline:
+                    self.trace.add(
+                        "收到画面确认",
+                        f"完整帧 ACK · {self.delivery.ack_delay * 1000:.0f} ms",
+                    )
         elif data.startswith("ping:") and data[5:].isascii() and data[5:].isdecimal():
             now = self.pinged = time.monotonic()
             self.observation_ready.set()
@@ -511,9 +516,18 @@ class ScreenStream:
                     sample = await self.loop.run_in_executor(pool, worker.poll, reset)
                     if time.monotonic() - started >= FRESH:
                         raise RuntimeError("Capture stalled")
-                except (OSError, RuntimeError, ValueError):
+                except (OSError, RuntimeError, ValueError) as exc:
+                    # Only allow fixed labels into the browser diagnostic log.
+                    reason = {
+                        "desktop_unavailable": "当前桌面不可用",
+                        "dxgi_desktop_changed": "桌面或会话发生变化",
+                        "mss_baseline_failed": "备用截图失败",
+                        "mss_baseline_invalid": "备用截图尺寸或格式无效",
+                        "Expected a full first sample": "缺少完整基帧",
+                        "Capture stalled": "采集超时",
+                    }.get(str(exc), "无法读取桌面")
                     self.trace.add(
-                        "桌面捕获异常", "正在重建采集器", error=True, once=True
+                        "桌面捕获异常", reason + " · 正在重建采集器", error=True
                     )
                     self.request_reset("采集异常")
                     self.sample_ready.set()
@@ -532,7 +546,15 @@ class ScreenStream:
                     initial,
                     hits,
                 ) = sample
-                self.trace.add("桌面捕获成功", once=True)
+                if initial:
+                    source = getattr(worker.source, "baseline_source", None)
+                    detail = {"mss": "DXGI 未呈帧 · MSS 备用截图", "dxgi": "DXGI"}.get(
+                        source, "完整桌面"
+                    )
+                    self.trace.add(
+                        "桌面捕获成功",
+                        f"{detail} · {(time.monotonic() - started) * 1000:.0f} ms",
+                    )
                 self.polls += 1
                 previous = self.frame
                 latest = self.history.latest
@@ -598,7 +620,7 @@ class ScreenStream:
                 await asyncio.sleep(max(0, interval - (time.monotonic() - started)))
         except Exception as exc:  # noqa: BLE001 - fail closed at the capture task boundary
             # Never log SDP, window text, pixels or user input.
-            self.trace.add("画面发送中断", error=True)
+            self.trace.add("桌面采集处理失败", type(exc).__name__, error=True)
             self.bridge.log("stream", "error", reason=type(exc).__name__)
             self.stop()
         finally:

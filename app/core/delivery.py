@@ -74,11 +74,15 @@ class Delivery:
         self.resyncs = 0
         self.last_size = 0
         self.headroom = 0
+        self.stage = "发送调度"
+        self.last_key_sync = ""
+        self.repair_due = False
 
     def reset(self):
         self.generation += 1
         self.raw = self.base = self.flight = self.sent_id = None
         self.pending = self.large = False
+        self.repair_due = False
         self.hints = []
         self.cursor = None
         self.cursor_changed = False
@@ -187,7 +191,10 @@ class Delivery:
             "congested": bool(waiting or now < self.blocked_until),
             "pending": bool(self.pending or self.flight),
             "repairing": bool(
-                self.base and self.base.lossy and now - self.last_motion >= REPAIR_AFTER
+                self.repair_due
+                and self.base
+                and self.base.lossy
+                and now - self.last_motion >= REPAIR_AFTER
             ),
             "resyncs": self.resyncs,
         }
@@ -236,7 +243,7 @@ class Delivery:
                     except TimeoutError:
                         pass
         except Exception as exc:  # noqa: BLE001 - never transmit a partial chain
-            s.trace.add("发送中断", type(exc).__name__, error=True)
+            s.trace.add(self.stage + "失败", type(exc).__name__, error=True)
             s.stop()
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -245,12 +252,14 @@ class Delivery:
         from app.core.stream import packet
 
         s = self.stream
+        self.stage = "发送调度"
         now = time.monotonic()
         if s.reset or not self.raw:
             return 0.1
         if self.flight:
             f = self.flight
             if f.submitted and now - f.submitted > ACK_TIMEOUT:
+                s.trace.add("等待 ACK 超时", "画面已发送，未收到绘制确认", error=True)
                 s.request_reset("绘制确认超时")
             return 0.1
         if now - s.sampled > MAX_AGE:
@@ -259,14 +268,21 @@ class Delivery:
             s.request_reset("确认基准已过期")
             return 0.1
         repair = bool(
-            not self.pending
+            self.repair_due
+            and not self.pending
             and self.base
             and self.base.lossy
             and now - self.last_motion >= REPAIR_AFTER
         )
         if not self.pending and not self.cursor_changed and not repair:
             return 0.15
-        if not self.base and now < self.last_key + RESYNC_INTERVAL:
+        # A new manual sync already passed request_reset's rate limit.
+        # Don't wait a second time for the previous keyframe's interval.
+        if (
+            not self.base
+            and now < self.last_key + RESYNC_INTERVAL
+            and s.sync_id == self.last_key_sync
+        ):
             return self.last_key + RESYNC_INTERVAL - now
         if s.channel_buffered() > 65536:
             self.blocked_until = now + 0.5
@@ -281,6 +297,7 @@ class Delivery:
         minimum = 55000 if repair else 20000 if self.large else 4000
         if credit < minimum:
             return (minimum - credit) / b.rate
+        self.stage = "画面编码"
         pointer = self.cursor
         gen = self.generation
         is_picture = self.pending or repair
@@ -319,7 +336,7 @@ class Delivery:
             self.pending = False
             self.hints = []
             self.large = False
-            level = self.level if continuous else 0
+            level = self.level if continuous or base is None else 0
             if continuous and (busy or self.ack_delay > 0.45):
                 level = max(level, 1)
             limit = min(b.cap, credit) - RESERVE
@@ -343,6 +360,13 @@ class Delivery:
             if gen != self.generation or not s.owns() or s.reset:
                 return 0.02
             if encoded is None or now - captured > MAX_AGE:
+                if base is None:
+                    s.trace.add(
+                        "首帧编码重试",
+                        "超出传输预算" if encoded is None else "编码耗时过长",
+                        error=True,
+                        once=True,
+                    )
                 self.pending = True
                 self._defer(now)
                 return 0.04
@@ -408,6 +432,12 @@ class Delivery:
             self.codec = codec
             if not base:
                 self.last_key = now
+                self.last_key_sync = s.sync_id
+            # A cold still image must not start a second, tile-by-tile
+            # transmission of the same desktop. Preserve lossless repair for
+            # motion, but only arm it after a real pixel delta has been sent.
+            if base and regions:
+                self.repair_due = bool(encoded.lossy)
             self.mapping_id = item.mapping_id = header["mapping_id"]
             self.flight = Flight(
                 Reference(frame.id, source, encoded.lossy, encoded.scale, captured),
@@ -422,7 +452,10 @@ class Delivery:
                 # no evidence that a higher resolution can be sustained.
                 self._adapt(encoded.tier, cost, limit, now)
             if not base:
-                s.trace.add("首帧已编码", f"{len(data)} B · {codec}", once=True)
+                s.trace.add(
+                    "首帧已编码", f"{len(data)} B · {codec} · {self.encode_ms} ms"
+                )
+        self.stage = "画面发送"
         async with asyncio.timeout(3):
             await s._send(data)
         if (
@@ -437,6 +470,7 @@ class Delivery:
             self.flight.submitted = time.monotonic()
             if not base:
                 s.trace.add(
-                    "首帧已提交到通道", f"队列 {s.channel_buffered()} B", once=True
+                    "首帧已提交到通道",
+                    f"发送 {(self.flight.submitted - now) * 1000:.0f} ms · 队列 {s.channel_buffered()} B",
                 )
         return 0.001

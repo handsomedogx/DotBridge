@@ -20,6 +20,7 @@ _ITERATIONS = 600_000
 _PREFIX = f"pbkdf2_sha256${_ITERATIONS}$"
 _HASH = re.compile(re.escape(_PREFIX) + r"([a-f0-9]{32})\$([a-f0-9]{64})")
 _MAX_BYTES = 64 * 1024
+LEASE_OPTIONS = (90, 300, 600, 1800)
 
 
 def _derive(password: str, salt: bytes) -> bytes:
@@ -63,6 +64,8 @@ class Profile:
     default_mode: str = "ai"
     run_service: bool = False
     run_tunnel: bool = False
+    # V6.4 profiles written before this setting use the new default on load.
+    lease_ttl: int = 300
 
 
 def _validate(profile: Profile) -> None:
@@ -70,6 +73,8 @@ def _validate(profile: Profile) -> None:
         raise TypeError("配置类型无效。")
     if type(profile.port) is not int or not 1024 <= profile.port <= 65535:
         raise ValueError("端口范围为 1024 到 65535。")
+    if type(profile.lease_ttl) is not int or profile.lease_ttl not in LEASE_OPTIONS:
+        raise ValueError("请选择有效的控制租约时长。")
     if profile.default_mode not in ("ai", "balanced", "smooth"):
         raise ValueError("请选择有效的画面模式。")
     flags = (
@@ -154,7 +159,10 @@ class Store:
             record = json.loads(_dpapi(data, protect=False))
             if record["version"] != 1:
                 raise ValueError
-            profile = Profile(**record["profile"])
+            profile = Profile(
+                lease_ttl=record.get("lease_ttl", Profile.lease_ttl),
+                **record["profile"],
+            )
             _validate(profile)
             return profile
         except (ValueError, KeyError, TypeError, RecursionError):
@@ -162,7 +170,10 @@ class Store:
 
     def save(self, profile: Profile) -> None:
         _validate(profile)
-        record = {"version": 1, "profile": asdict(profile)}
+        # The original V6.4 reader passes the nested profile directly to its
+        # dataclass. Keep this extension outside that object so rollback works.
+        fields = asdict(profile)
+        record = {"version": 1, "lease_ttl": fields.pop("lease_ttl"), "profile": fields}
         data = _dpapi(json.dumps(record).encode("utf-8"), protect=True)
         # The temporary file also contains only DPAPI ciphertext.
         with tempfile.NamedTemporaryFile(
@@ -180,7 +191,12 @@ class Store:
             text = _read(Path(path)).decode("utf-8-sig")
             values = dotenv_values(stream=io.StringIO(text), interpolate=False)
             hostname = (values.get("DOTBRIDGE_CF_HOSTNAME") or "").strip()
+            # Legacy CLI allows custom TTLs. Keep unsupported imports on the
+            # shortest available preset rather than silently granting a longer one.
+            ttl = (values.get("DOTBRIDGE_LEASE_TTL") or "300").strip()
+            lease = next((n for n in LEASE_OPTIONS if str(n) == ttl), LEASE_OPTIONS[0])
             profile = Profile(
+                lease_ttl=lease,
                 password_hash=hash_password(values.get("DOTBRIDGE_PASSWORD") or ""),
                 hostname=normalize_hostname(hostname) if hostname else "",
                 token=(values.get("DOTBRIDGE_CF_TUNNEL_TOKEN") or "").strip(),

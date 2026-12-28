@@ -411,3 +411,51 @@ def test_ws_revoked_immediately_on_control_loss(lab, reason):
             with pytest.raises(WebSocketDisconnect):
                 socket.receive_bytes()
         assert not desktop.events
+
+
+@pytest.mark.parametrize(
+    "reason", ["release", "stop", "expired", "replacement", "timeout"]
+)
+def test_renew_requires_current_acknowledged_stream_and_cannot_reacquire(lab, reason):
+    app, desktop = lab
+    path = "/api/control/renew"
+    with browser(app) as tab:
+        assert tab.post(path, json={}).status_code == 401
+        acquire(tab)
+        sid = connect(tab, "http")["session_id"]
+        frame = first_http(tab, sid)
+        body = {"frame_id": frame["frame_id"]}
+        assert tab.post(path, json=body).status_code == 409
+        poll = {"session_id": sid, "ping": 50, "ack": frame["frame_id"]}
+        assert list(packets(tab.post(POLL, json=poll)))
+        desktop.now += LEASE - 2
+        assert (
+            tab.post(path, json=body, headers={"X-CSRF-Token": "bad"}).status_code
+            == 403
+        )
+        owner_cookie, owner_csrf = dict(tab.cookies), tab.headers["X-CSRF-Token"]
+        tab.cookies.clear()
+        login(tab)
+        assert tab.post(path, json=body).status_code == 423
+        tab.cookies.clear()
+        tab.cookies.update(owner_cookie)
+        tab.headers["X-CSRF-Token"] = owner_csrf
+        assert tab.get("/api/status").json()["control"]["seconds"] == 2
+        renewed = tab.post(path, json=body).raise_for_status().json()
+        assert renewed == {"state": "mine", "seconds": LEASE}
+        desktop.now += 5
+        if reason in ("release", "stop"):
+            tab.post("/api/control/" + reason, json={}).raise_for_status()
+        elif reason == "expired":
+            desktop.now += LEASE
+        elif reason == "replacement":
+            connect(tab, "http")
+        else:
+            app.state.bridge.live.pinged = float("-inf")
+        if reason in ("replacement", "timeout"):
+            assert tab.post(path, json=body).status_code == 409
+            assert tab.get("/api/status").json()["control"]["seconds"] == LEASE - 5
+            desktop.now += LEASE
+        assert tab.post(path, json=body).status_code == 423
+        assert tab.get("/api/status").json()["control"]["state"] == "free"
+        assert not desktop.events
