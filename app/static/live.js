@@ -172,6 +172,12 @@ class LiveScreen {
       link.relayOnly = !!(explicit || this.forced || remaining);
       link.remaining = link.relayOnly ? routes.slice(1) : routes.slice();
       this.log(link,'配置已返回', 'STUN '+stun.length+' · TURN '+(this.available.join('/').toUpperCase() || '无'));
+      if (config.turnError) {
+        const reason = config.turnError === 'cf_turn_auth' ? 'Cloudflare TURN 密钥验证失败' :
+          config.turnError === 'cf_turn_invalid_response' ? 'Cloudflare TURN 响应无效' : 'Cloudflare TURN 凭据签发失败';
+        if (link.relayOnly) return this.lost(link,reason,false);
+        this.log(link,reason,'仅尝试直连',true);
+      }
       if (typeof RTCPeerConnection !== 'function') {
         return this.lost(link,'当前浏览器环境未提供 RTCPeerConnection',false);
       }

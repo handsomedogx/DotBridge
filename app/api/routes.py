@@ -19,6 +19,7 @@ from app.api.models import (
     Snapshot,
     TreeRequest,
 )
+from app.core.cloudflare_turn import TurnIssueError, resolve_turn
 from app.core.config import turn_transport
 from app.core.control import Bridge, Session
 from app.core.execution import perform
@@ -28,6 +29,7 @@ from app.core.stream import LiveStream
 def routes(bridge: Bridge):
     router = APIRouter(prefix="/api")
     gate = asyncio.Lock()
+    issue_gate = asyncio.Lock()
 
     def verify(request: Request):
         bridge.expire()
@@ -134,14 +136,34 @@ def routes(bridge: Bridge):
         async with gate:
             verify(request)
 
-    @router.post("/live/config")
-    async def config(session: Current, body: Body):
-        bridge.require_owner(session)
-        servers = bridge.config.ice_servers()
+    @router.post("/live/config", dependencies=[Depends(check_access)])
+    async def config(request: Request, body: Body):
+        failure = None
+        async with issue_gate:
+            async with gate:
+                session = verify(request)
+                bridge.require_owner(session)
+                settings = session.turn_settings or bridge.config
+            if bridge.config.cf_turn_key_id and (
+                settings.cf_turn_key_id or settings.turn_expires_at <= time.time() + 60
+            ):
+                try:
+                    # Remote HTTPS must not hold the control or emergency-stop gate.
+                    settings = await run_in_threadpool(resolve_turn, bridge.config)
+                except TurnIssueError as exc:
+                    settings, failure = bridge.config, str(exc)
+            async with gate:
+                if verify(request) is not session:
+                    raise HTTPException(401, "login_required")
+                bridge.require_owner(session)
+                if bridge.config.cf_turn_key_id:
+                    session.turn_settings = None if failure else settings
+        servers = settings.ice_servers()
         return {
             "iceServers": servers,
+            "turnError": failure,
             "iceTransportPolicy": bridge.config.ice_policy,
-            "turnExpiresAt": bridge.config.turn_expires_at or None,
+            "turnExpiresAt": settings.turn_expires_at or None,
             "prepareRelay": True,
             "turnTransports": [
                 turn_transport(s["urls"])
@@ -175,7 +197,9 @@ def routes(bridge: Bridge):
             if bridge.active:
                 raise HTTPException(409, "in_progress")
             try:
-                servers, policy = bridge.config.ice_plan("relay", model.transport)
+                servers, policy = (session.turn_settings or bridge.config).ice_plan(
+                    "relay", model.transport
+                )
             except ValueError:
                 raise HTTPException(409, "turn_unavailable") from None
             stream = replace_stream(session, servers, policy)
@@ -205,7 +229,7 @@ def routes(bridge: Bridge):
             if bridge.active:
                 raise HTTPException(409, "in_progress")
             try:
-                ice_servers, policy = bridge.config.ice_plan(
+                ice_servers, policy = (session.turn_settings or bridge.config).ice_plan(
                     model.route, model.transport
                 )
             except ValueError:

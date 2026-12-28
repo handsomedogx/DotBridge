@@ -37,6 +37,7 @@ class Session:
     receipts: dict[str, dict] = field(default_factory=dict, repr=False)
     streaming: bool = True
     ice_trace: IceTrace | None = field(default=None, repr=False)
+    turn_settings: Settings | None = field(default=None, repr=False)
 
 
 class Bridge:
@@ -83,6 +84,7 @@ class Bridge:
             self.live = None
         if self.owner:
             self.owner.ice_trace = None
+            self.owner.turn_settings = None
         self.active = None
         self.window_choices.clear()
         self.copy_grant = None

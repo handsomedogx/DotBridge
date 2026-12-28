@@ -14,6 +14,7 @@ from aioice import stun, turn
 from aiortc import RTCIceServer
 from aiortc.rtcicetransport import connection_kwargs
 
+from app.core.cloudflare_turn import resolve_turn
 from app.core.config import Settings
 
 MODES = {"udp": ("udp", False), "tcp": ("tcp", False), "tls": ("tcp", True)}
@@ -102,7 +103,7 @@ class _Receiver(asyncio.DatagramProtocol):
 
 async def _check(report, mode):
     with _step(report, "config"):
-        servers, policy = Settings.load().ice_plan("relay", mode)
+        servers, policy = resolve_turn(Settings.load()).ice_plan("relay", mode)
         if policy != "relay" or len(servers) != 1:
             raise ValueError
         params = connection_kwargs([RTCIceServer(**servers[0])])

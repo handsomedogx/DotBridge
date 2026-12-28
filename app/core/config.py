@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -43,6 +44,8 @@ class Settings:
     allowed_mail: str | None = None
     cf_tunnel_token: str = field(default="", repr=False)
     cf_hostname: str = ""
+    cf_turn_key_id: str = field(default="", repr=False)
+    cf_turn_key_api_token: str = field(default="", repr=False)
     stun_url: str = ""
     turn_url: str = ""
     turn_tcp_url: str = ""
@@ -53,6 +56,10 @@ class Settings:
     ice_policy: str = "all"
 
     def ice_servers(self):
+        if self.cf_turn_key_id:
+            # The account key is never an ICE username/password. Ignore legacy
+            # settings until authenticated issuance supplies short-lived data.
+            return [{"urls": "stun:stun.cloudflare.com:3478"}]
         servers = []
         if self.stun_url:
             servers.append({"urls": self.stun_url})
@@ -106,10 +113,17 @@ class Settings:
         return servers, "all"
 
     def __post_init__(self):
+        if (self.cf_turn_key_id or self.cf_turn_key_api_token) and (
+            not re.fullmatch(r"[a-fA-F0-9]{32}", self.cf_turn_key_id)
+            or not re.fullmatch(r"[!-~]{1,1024}", self.cf_turn_key_api_token)
+        ):
+            raise ValueError("Set both Cloudflare TURN key ID and TURN key secret")
         if self.turn_expires_at < 0:
             raise ValueError("Invalid TURN expiry")
         if self.ice_policy not in ("all", "relay") or (
-            self.ice_policy == "relay" and not self.turn_endpoints()
+            self.ice_policy == "relay"
+            and not self.cf_turn_key_id
+            and not self.turn_endpoints()
         ):
             raise ValueError("Invalid ICE policy or TURN missing")
         if self.stun_url and not self.stun_url.startswith("stun:"):
@@ -131,7 +145,16 @@ class Settings:
     @classmethod
     def load(cls):
         values = {**dotenv_values(ROOT / ".env", interpolate=False), **os.environ}
+        key_id = (values.get("DOTBRIDGE_CF_TURN_KEY_ID") or "").strip()
+        secret = (values.get("DOTBRIDGE_CF_TURN_KEY_API_TOKEN") or "").strip()
+        if key_id or secret:
+            # Avoid retaining a trial server or its expiry in the active plan.
+            values = {
+                k: v for k, v in values.items() if not k.startswith("DOTBRIDGE_TURN_")
+            }
         return cls(
+            cf_turn_key_id=key_id,
+            cf_turn_key_api_token=secret,
             password=values.get("DOTBRIDGE_PASSWORD") or "",
             port=int(values.get("DOTBRIDGE_PORT", cls.port)),
             session_ttl=int(values.get("DOTBRIDGE_SESSION_TTL", cls.session_ttl)),

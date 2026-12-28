@@ -55,6 +55,14 @@ uv pip install -r requirements-dev.txt
 
 ## 网络和权限
 
+### Cloudflare Realtime TURN
+
+从 [Realtime → TURN Server](https://dash.cloudflare.com/?to=/:account/realtime/turn) 为 V6 创建 TURN Key。将 Key ID（uid）填入 `DOTBRIDGE_CF_TURN_KEY_ID`，将仅在创建时显示的 Secret 填入 `DOTBRIDGE_CF_TURN_KEY_API_TOKEN`。两者只写入当前工作区的 `.env`，不要误用隧道令牌、账户 API Token 或旧的 `DOTBRIDGE_TURN_CREDENTIAL`。保留 `DOTBRIDGE_PORT=8765`、原有隧道设置和 `DOTBRIDGE_ICE_POLICY=all`。配置后重启 V6 才生效。
+
+设置这两个字段后，静态试用中继配置和旧到期时间会被忽略。获得独占控制后，服务器使用[官方短期凭据接口](https://developers.cloudflare.com/realtime/turn/generate-credentials/)签发凭据，缓存到本次控制结束，重新协商时检查剩余时长。签发时长为登录会话上限加 300 秒。浏览器只能取得短期 ICE 用户名及密码。自动模式下签发失败仍能直连，强制中继模式会显示错误。按当前网络的测试情况优先使用 Cloudflare 返回的 TLS 443，另支持 UDP 和 TCP 3478。
+
+### 工作台入口与静态中继
+
 本机使用回环 HTTP。外网工作台、登录、信令、控件和输入走 Cloudflare Tunnel HTTPS。按需使用 `--tunnel` 创建临时入口，或配置 `DOTBRIDGE_CF_HOSTNAME` 与 `DOTBRIDGE_CF_TUNNEL_TOKEN` 后使用 `--named-tunnel`。共用固定入口时只启动一个版本。仅需验证公网信令时可运行报告中的合成工具，它不会读取 Windows 桌面。
 
 WebRTC 独立协商。配置 `DOTBRIDGE_STUN_URL` 可发现公网映射地址，TURN 使用 `DOTBRIDGE_TURN_URL`、`DOTBRIDGE_TURN_USER`、`DOTBRIDGE_TURN_CREDENTIAL`。服务商支持时可加入 `DOTBRIDGE_TURN_TCP_URL`（turn:、transport=tcp）和 `DOTBRIDGE_TURN_TLS_URL`（turns:、transport=tcp），使用服务商给出的主机、端口和同组凭据。临时凭据可另填 `DOTBRIDGE_TURN_EXPIRES_AT`（Unix 秒）。过期后不再发放旧凭据，默认模式仍可直连。更换凭据后需重启该测试进程。TURN 凭据只发给独占控制者的浏览器。

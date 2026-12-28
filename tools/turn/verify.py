@@ -7,6 +7,7 @@ import socket
 import time
 from datetime import UTC, datetime
 
+from app.core.cloudflare_turn import resolve_turn
 from app.core.config import Settings
 from app.main import create_app
 from tools.check_ice import selected
@@ -101,6 +102,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("transport", choices=("udp", "tcp", "tls"))
     args = parser.parse_args()
-    result = measure(args.transport, Settings.load())
+    result = measure(args.transport, resolve_turn(Settings.load()))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     raise SystemExit(0 if result["ok"] else 1)

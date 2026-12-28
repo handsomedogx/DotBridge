@@ -9,6 +9,7 @@ import time
 from contextlib import nullcontext
 from datetime import UTC, datetime
 
+from app.core.cloudflare_turn import resolve_turn
 from app.core.config import Settings
 from app.main import create_app
 from tools.lab import browser, serve, wait
@@ -66,7 +67,7 @@ def run(local=None, blocked=False):
             turn_credential=local[2],
         )
         if local
-        else Settings.load()
+        else resolve_turn(Settings.load())
     )
     if (
         not source.turn_url
