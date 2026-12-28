@@ -1,6 +1,7 @@
-[CmdletBinding(DefaultParameterSetName = 'Local')]
+[CmdletBinding(DefaultParameterSetName = 'Named')]
 param(
     [Parameter(ParameterSetName = 'Named')][switch]$NamedTunnel,
+    [Parameter(ParameterSetName = 'Local')][switch]$LocalOnly,
     [Parameter(ParameterSetName = 'Quick')][switch]$Tunnel
 )
 
@@ -11,8 +12,11 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 }
 
 $options = @()
-if ($NamedTunnel) { $options += '--named-tunnel' }
-if ($Tunnel) { $options += '--tunnel' }
+if ($Tunnel) {
+    $options += '--tunnel'
+} elseif (-not $LocalOnly -and ($NamedTunnel -or -not $PSBoundParameters.ContainsKey('NamedTunnel'))) {
+    $options += '--named-tunnel'
+}
 
 Push-Location -LiteralPath $PSScriptRoot
 try {

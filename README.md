@@ -4,9 +4,17 @@
 
 [V6.3 画面一致性、实机验收与回退](docs/v63/acceptance.md) · [V6.2 历史对照](docs/v62/acceptance.md)
 
-## 本机运行
+## 启动工作台
 
-在已登录、未锁屏的 Windows 桌面上，打开普通用户 PowerShell，进入仓库根目录。已有 V6.3 的 `.venv` 和 `.env` 时，直接运行 `.\Start-DotBridge.ps1`。
+在已登录、未锁屏的 Windows 桌面上，打开普通用户 PowerShell，进入仓库根目录。已配置固定 Cloudflare 隧道时，直接运行以下命令即可同时启用本机和固定域名访问。
+
+```powershell
+.\Start-DotBridge.ps1
+```
+
+只在本机使用时运行 `.\Start-DotBridge.ps1 -LocalOnly`。需要临时公网入口时运行 `.\Start-DotBridge.ps1 -Tunnel`。旧命令中的 `-NamedTunnel` 仍然有效。
+
+### 首次安装
 
 首次安装需要 [uv](https://docs.astral.sh/uv/) 和 Python 3.13。以下命令会安装依赖并生成含随机登录口令的本机配置。已有 `.env` 时跳过 `--init`，初始化不会覆盖已有文件。
 
@@ -14,10 +22,11 @@
 uv venv --python 3.13
 uv pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m app.main --init
-.\Start-DotBridge.ps1
 ```
 
-默认仅监听本机回环地址。打开终端显示的地址，用 `.env` 中的 `DOTBRIDGE_PASSWORD` 登录。新配置默认使用 [127.0.0.1:18765](http://127.0.0.1:18765/)，已有配置沿用 `DOTBRIDGE_PORT`，环境变量优先。固定入口使用 `.\Start-DotBridge.ps1 -NamedTunnel`，临时入口使用 `.\Start-DotBridge.ps1 -Tunnel`。配置方法见[网络和权限](#网络和权限)。
+默认启动需要安装 `cloudflared`，并在 `.env` 中设置 `DOTBRIDGE_CF_HOSTNAME` 和 `DOTBRIDGE_CF_TUNNEL_TOKEN`。尚未配置隧道时，可先用 `.\Start-DotBridge.ps1 -LocalOnly` 启动。详见[网络和权限](#网络和权限)。
+
+打开终端显示的地址，用 `.env` 中的 `DOTBRIDGE_PASSWORD` 登录。新配置默认使用 [127.0.0.1:18765](http://127.0.0.1:18765/)，已有配置沿用 `DOTBRIDGE_PORT`，环境变量优先。
 
 在运行窗口按 Ctrl+C，或在同一安装目录执行 `.\Stop-DotBridge.ps1`。停止脚本会核验端口和虚拟环境。相同端口或固定隧道只能运行一个实例，切换目录或版本前请先释放控制并停止原实例。
 
@@ -103,7 +112,7 @@ git switch --detach v4
 
 ### 工作台入口与静态中继
 
-本机使用回环 HTTP。外网工作台、登录、信令、控件和输入走 Cloudflare Tunnel HTTPS。按需使用 `--tunnel` 创建临时入口，或配置 `DOTBRIDGE_CF_HOSTNAME` 与 `DOTBRIDGE_CF_TUNNEL_TOKEN` 后使用 `--named-tunnel`。共用固定入口时只启动一个版本。仅需验证公网信令时可运行报告中的合成工具，它不会读取 Windows 桌面。
+本机使用回环 HTTP。外网工作台、登录、信令、控件和输入走 Cloudflare Tunnel HTTPS。PowerShell 启动脚本默认向 `python -m app.main` 传入 `--named-tunnel`。直接调用 Python 时，省略参数只启用本机访问，`--tunnel` 创建临时入口。共用固定入口时只启动一个版本。仅需验证公网信令时可运行报告中的合成工具，它不会读取 Windows 桌面。
 
 WebRTC 独立协商。配置 `DOTBRIDGE_STUN_URL` 可发现公网映射地址，TURN 使用 `DOTBRIDGE_TURN_URL`、`DOTBRIDGE_TURN_USER`、`DOTBRIDGE_TURN_CREDENTIAL`。服务商支持时可加入 `DOTBRIDGE_TURN_TCP_URL`（turn:、transport=tcp）和 `DOTBRIDGE_TURN_TLS_URL`（turns:、transport=tcp），使用服务商给出的主机、端口和同组凭据。临时凭据可另填 `DOTBRIDGE_TURN_EXPIRES_AT`（Unix 秒）。过期后不再发放旧凭据，默认模式仍可直连。更换凭据后需重启该测试进程。TURN 凭据只发给独占控制者的浏览器。
 

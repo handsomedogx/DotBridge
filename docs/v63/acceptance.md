@@ -106,6 +106,6 @@ foreach ($v in '61','63') {
 .\.venv\Scripts\python.exe -m tools.start62 --real
 ```
 
-工作台直接读取本目录静态文件。切换前先释放控制，在原目录运行 `.\Stop-DotBridge.ps1` 并保存本地修改。V6.3 使用 `git switch main` 和 `.\Start-DotBridge.ps1`，固定隧道加 `-NamedTunnel`。如需复现 V6.2，停止服务后运行 `git switch --detach 4b51029`，再用 `.\.venv\Scripts\python.exe -X utf8 -m app.main` 启动。V4 见[回退说明](../../README.md#回退到-v4)。切换后重新登录，确认实际路线和控制权。旧命令不会自动重放。
+工作台直接读取本目录静态文件。切换前先释放控制，在原目录运行 `.\Stop-DotBridge.ps1` 并保存本地修改。V6.3 使用 `git switch main` 和 `.\Start-DotBridge.ps1`，默认开启固定隧道，仅本机使用时加 `-LocalOnly`。如需复现 V6.2，停止服务后运行 `git switch --detach 4b51029`，再用 `.\.venv\Scripts\python.exe -X utf8 -m app.main` 启动。V4 见[回退说明](../../README.md#回退到-v4)。切换后重新登录，确认实际路线和控制权。旧命令不会自动重放。
 
 **下一阶段**　核心架构冻结。经确认切换后，由小豆在云浏览器用 WSS 检查小红书、闲鱼等真实业务页面的阅读、滚动、目标确认、手动同步和中断恢复。未授权的发布、消息、交易等操作不在本轮验收内。
