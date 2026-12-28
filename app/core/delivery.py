@@ -3,6 +3,7 @@
 import asyncio
 import secrets
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -149,6 +150,13 @@ class Delivery:
         self.ack_delay = now - f.submitted
         self.base = f.reference
         self.flight = None
+        # New samples are absolute writes to raw, never dirty flags relative
+        # to the old ACK. In particular A -> B (in flight) -> A still needs
+        # an update once B becomes the reference. Never clear pending on ACK.
+        latest = getattr(s.history, "latest", None)
+        if latest and latest.frame.id != value and not self.pending:
+            self.pending = True
+            self.hints = None
         self.wake.set()
         return True
 
@@ -368,6 +376,11 @@ class Delivery:
             captured_ms=round(captured * 1000, 2),
             age_ms=round((time.monotonic() - captured) * 1000),
         )
+        if s.sync_protocol:
+            crc = 0
+            for part in parts:
+                crc = zlib.crc32(part, crc)
+            header.update(sync_id=s.sync_id, crc32=crc)
         data = packet(header, parts)
         cost = s.transmission_cost(len(data))
         now = time.monotonic()

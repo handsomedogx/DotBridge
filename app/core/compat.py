@@ -46,8 +46,13 @@ class SocketStream(ScreenStream):
         return self.socket is not None and self.socket.client_state.name == "CONNECTED"
 
     async def _write(self, chunk):
+        generation = self.delivery.generation
         async with self.writer:
-            if self.owns() and self._is_open():
+            if (
+                generation == self.delivery.generation
+                and self.owns()
+                and self._is_open()
+            ):
                 await self.socket.send_bytes(chunk)
 
     async def _send(self, data):
@@ -130,8 +135,10 @@ class PollStream(ScreenStream):
                 self.trace.add("长轮询已连接")
             old_ack = self.ack
             if body.reset:
-                self._control("reset")
-                if not self.updates.empty():
+                if body.sync_id is not None and not self.sync_protocol:
+                    raise HTTPException(409, "stale_frame")
+                changed = self.client_reset(body.sync_id)
+                if changed and not self.updates.empty():
                     self.updates.get_nowait()
                     self.delivered.set()
             elif body.ack:

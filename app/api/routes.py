@@ -102,6 +102,7 @@ def routes(bridge: Bridge, public_origin=None):
         return {
             "device": bridge.adapter.device(),
             "adaptive": True,
+            "sync_protocol": 1,
             "profiles": PROFILES,
             "csrf": session.csrf,
             "control": bridge.lease(session),
@@ -363,6 +364,18 @@ def routes(bridge: Bridge, public_origin=None):
     @router.post("/execute", dependencies=[Depends(check_access)])
     async def execute(command: Execution, request: Request):
         started = time.perf_counter()
+        # HTTPS input can beat the ACK sent on a separate ordered channel.
+        # Wait only for the original observation, before reserving any input.
+        # The emergency stop and the confirming HTTPS poll need this gate too.
+        async with gate:
+            session = verify(request)
+            stream = (
+                bridge.live if session.streaming and bridge.owner is session else None
+            )
+            if bridge.active or command.action_id in bridge.used:
+                stream = None
+        if stream:
+            await stream.wait_for_observation(command.frame_id)
         async with gate:
             session = verify(request)
             if session.streaming:

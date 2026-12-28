@@ -19,6 +19,7 @@ class RelayRequest(Body):
 
 
 class ScreenOptions(Body):
+    sync_protocol: int = Field(default=0, ge=0, le=1)
     profile: Literal["ai", "balanced", "smooth"] = "ai"
     codecs: list[Literal["png", "webp", "h264"]] = Field(
         default_factory=lambda: ["png"], min_length=1, max_length=3
@@ -34,6 +35,13 @@ class ScreenPoll(Body):
     ping: int = Field(ge=0, le=9007199254740991)
     ack: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     reset: bool = False
+    sync_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,48}$")
+
+    @model_validator(mode="after")
+    def validate_reset(self):
+        if self.sync_id is not None and (not self.reset or self.ack):
+            raise ValueError("A reset needs its own poll")
+        return self
 
 
 class RelayCancel(Body):

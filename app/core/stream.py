@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import secrets
 import struct
 import time
@@ -34,6 +35,7 @@ from app.core.targets import (
 )
 
 FRESH = 1.6
+OBSERVATION_WAIT = 0.38
 CHUNK = 16383
 MAX_PACKET = 96 * 1024 * 1024
 
@@ -163,6 +165,9 @@ class ScreenStream:
         self.window_id = None
         self.history = FrameHistory(bridge.config.frame_ttl)
         self.sample_ready = asyncio.Event()
+        self.observation_ready = asyncio.Event()
+        self.sync_protocol = 0
+        self.sync_id = ""
         self.tree_until = 0
         self.ack = None
         self.sampled = self.pinged = self.poll_started = float("-inf")
@@ -178,9 +183,12 @@ class ScreenStream:
         self.last_reset = 0.0
 
     def configure(self, options):
+        self.sync_protocol = options.sync_protocol
         self.delivery.budget = Budget(options.profile)
         self.delivery.codecs = set(options.codecs) | {"png"}
-        self.delivery.adaptive = bool({"profile", "codecs"} & options.model_fields_set)
+        self.delivery.adaptive = bool(
+            self.sync_protocol or {"profile", "codecs"} & options.model_fields_set
+        )
 
     def channel_buffered(self):
         return self.buffered_bytes
@@ -198,11 +206,28 @@ class ScreenStream:
         self.reset = True
         self.sampled = float("-inf")
         self.ack = None
+        self.tree_until = 0
         self.history.clear()
         self.delivery.reset()
         self.delivery.resyncs += 1
+        self.observation_ready.set()
+        self.sample_ready.set()
         self.reset_after = max(time.monotonic(), self.last_reset + RESYNC_INTERVAL)
         self.last_reset = self.reset_after
+
+    def client_reset(self, token):
+        if token is not None:
+            if not self.sync_protocol or not re.fullmatch(
+                r"[A-Za-z0-9_-]{8,48}", token
+            ):
+                raise ValueError("invalid_stream_control")
+            if token == self.sync_id:
+                return False
+            # Correlate even a request that arrives during recovery. When
+            # reset is already set, the next capture has not started yet.
+            self.sync_id = token
+        self.request_reset("客户端请求")
+        return True
 
     def publish_repair(self):
         # A repair changes presentation only, so it gets a new version with
@@ -294,6 +319,36 @@ class ScreenStream:
             return False
         return False
 
+    async def wait_for_observation(self, frame_id):
+        """Briefly join an ACK or probe in flight without ever rebasing a command."""
+        if not self.sync_protocol or not frame_id.startswith(self.id + "."):
+            return
+        epoch = self.history.epoch
+        try:
+            async with asyncio.timeout(OBSERVATION_WAIT):
+                while (
+                    self.owns()
+                    and self._is_open()
+                    and not self.reset
+                    and epoch
+                    and epoch == self.history.epoch
+                    and time.monotonic() - self.sampled < FRESH
+                ):
+                    entry = self.history.entries.get(frame_id)
+                    if not entry or entry.until <= self.bridge.now():
+                        return
+                    if entry.acked:
+                        if self.healthy():
+                            return
+                    else:
+                        flight = self.delivery.flight
+                        if not flight or flight.reference.frame_id != frame_id:
+                            return
+                    self.observation_ready.clear()
+                    await self.observation_ready.wait()
+        except TimeoutError:
+            pass
+
     def verify_target(self, source, step, target):
         region = target_region(source, step, target)
         if not self.healthy():
@@ -363,14 +418,16 @@ class ScreenStream:
         # No input commands are accepted over the picture channel.
         if not self.owns() or not isinstance(data, str) or len(data) > 128:
             raise ValueError("invalid_stream_control")
-        if data == "reset":
-            self.request_reset("客户端请求")
+        if data == "reset" or data.startswith("reset:"):
+            self.client_reset(data[6:] if data != "reset" else None)
         elif data.startswith("ack:"):
             if self.delivery.ack(data[4:]):
                 self.ack = self.history.ack
+                self.observation_ready.set()
                 self.trace.add("收到画面确认", once=True)
         elif data.startswith("ping:") and data[5:].isascii() and data[5:].isdecimal():
             now = self.pinged = time.monotonic()
+            self.observation_ready.set()
             self.trace.add("收到通道探测", once=True)
             status = {
                 "pong": data[5:],
@@ -383,6 +440,12 @@ class ScreenStream:
                 "server_ms": round(now * 1000, 2),
                 "metrics": self.delivery.metrics(now),
             }
+            if self.sync_protocol:
+                status.update(
+                    sync_id=self.sync_id,
+                    epoch=self.history.epoch,
+                    syncing=self.reset or self.delivery.base is None or not self.ack,
+                )
             data = b"\0" + json.dumps(status, separators=(",", ":")).encode()
             self.delivery.budget.debit(len(data) + 4, now, control=True)
             return data
@@ -421,6 +484,7 @@ class ScreenStream:
     async def close(self):
         self.closed = True
         self.sample_ready.set()
+        self.observation_ready.set()
         if self.bridge.live is self:
             self.bridge.live = None
         if self.capture_task and self.capture_task is not asyncio.current_task():
@@ -488,6 +552,7 @@ class ScreenStream:
                     continue
                 if fresh_base:
                     self.delivery.reset()
+                    self.observation_ready.set()
                 if changed_focus or patches:
                     new = Frame(
                         screen,
