@@ -63,7 +63,7 @@ def _changed(mask, x, y, depth=0):
     return [(x + left, y + top, x + right, y + bottom)]
 
 
-def _compare(desktop, surface, boxes, ox, oy, first):
+def _compare(desktop, surface, boxes, ox, oy, first, damage=None):
     changed = []
     for left, top, right, bottom in boxes:
         new = surface[top:bottom, left:right]
@@ -74,6 +74,10 @@ def _compare(desktop, surface, boxes, ox, oy, first):
             mask = ((new ^ old) & 0xFFFFFF) != 0
             if not mask.any():
                 continue
+            # Preserve exact changes BEFORE coalescing PNGs. A wallpaper update
+            # around a stationary window can encode as one full-screen image.
+            if damage is not None:
+                damage.append((x, y, mask))
             changed.extend(_changed(mask, x, y))
         old[:] = new
     return changed
@@ -186,6 +190,7 @@ class DxgiCapture:
     def __init__(self, device):
         self._stack = ExitStack()
         self._first = True
+        self.damage = []
         self._pointer = _Pointer()
         screen = device["screen"]
         self._x, self._y = screen["x"], screen["y"]
@@ -225,9 +230,12 @@ class DxgiCapture:
                     return []
                 boxes = _merge(boxes) if len(boxes) <= 64 else [full]
                 with output.read(resource, boxes) as surface:
-                    return _compare(self._pixels, surface, boxes, x, y, self._first)
+                    return _compare(
+                        self._pixels, surface, boxes, x, y, self._first, self.damage
+                    )
 
     def poll(self, timeout_ms: int):
+        self.damage = []
         if self._pixels is None:
             raise RuntimeError("dxgi_closed")
         if type(timeout_ms) is not int or not 0 <= timeout_ms <= 1000:
@@ -243,6 +251,7 @@ class DxgiCapture:
         return patches, self._pointer.packet(self._pixels, force=full)
 
     def close(self):
+        self.damage = []
         self._stack.close()
         self._pixels = None
         self._pointer = None

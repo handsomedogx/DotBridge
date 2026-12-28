@@ -472,6 +472,9 @@ def test_shortcut_does_not_switch_focus_during_press(page, ai):
     page.mouse.down()
     desktop.hwnd = 45
     pw.expect(page.locator("#frameId")).not_to_have_text(started)
+    # A poll spanning the switch publishes a non-controllable transition.
+    # Release over the re-enabled button so the server sees the original intent.
+    pw.expect(shortcut).to_be_enabled()
     with page.expect_response("**/api/execute") as response:
         page.mouse.up()
     assert response.value.request.post_data_json["frame_id"] == started

@@ -6,6 +6,7 @@ import secrets
 import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from datetime import UTC, datetime
 
 from aiortc import (
@@ -17,10 +18,18 @@ from aiortc import (
 )
 from fastapi import HTTPException
 
+from app.api.models import Element, Key, Point, Text, Window
 from app.core.config import turn_transport
 from app.core.content import extract_content
 from app.core.ice_trace import IceTrace, relay_families, summary
 from app.core.screen import Frame, _encode, _layout
+from app.core.targets import (
+    FrameHistory,
+    TargetRejected,
+    keyboard_identity,
+    target_region,
+    verify_identity,
+)
 
 FRESH = 1.6
 CHUNK = 16383
@@ -103,7 +112,19 @@ class CaptureWorker:
                 or y + image.height > screen["height"]
             ):
                 raise RuntimeError("Invalid patch bounds")
-        return self.device, focus, patches, pointer, full
+        key = keyboard_identity(self.adapter, focus)
+        if focus and self.adapter.focus() != focus:
+            focus = key = None
+        return (
+            self.device,
+            focus,
+            patches,
+            pointer,
+            full,
+            key,
+            getattr(self.source, "damage", None),
+            initial,
+        )
 
 
 class ScreenStream:
@@ -118,9 +139,11 @@ class ScreenStream:
         self.buffered_bytes = 0
         self.frame = None
         self.window_id = None
+        self.history = FrameHistory(bridge.config.frame_ttl)
+        self.sample_ready = asyncio.Event()
         self.tree_until = 0
         self.ack = None
-        self.sampled = self.pinged = float("-inf")
+        self.sampled = self.pinged = self.poll_started = float("-inf")
         self.reset = True
         self.closed = False
         self.sequence = self.polls = 0
@@ -154,29 +177,76 @@ class ScreenStream:
             and now - min(self.sampled, self.pinged) < FRESH
         )
 
-    def checked(self, frame_id):
-        frame = self.frame
-        if (
-            not self.healthy()
-            or not frame
-            or frame.id != frame_id
-            or self.ack != frame_id
+    def checked(self, frame_id, *, tree=False):
+        """A painted observation can remain valid across unrelated updates."""
+        if not self.healthy() or not frame_id.startswith(self.id + "."):
+            raise TargetRejected("stale_frame")
+        item = self.history.lookup(frame_id, self.bridge.now())
+        frame = copy(item.frame)
+        if not frame.matches(self.bridge.adapter.device()):
+            raise TargetRejected("screen_changed")
+        if tree and (
+            not frame.focus
+            or frame.focus != self.bridge.adapter.focus()
+            or item.window_id != self.window_id
         ):
-            raise HTTPException(409, "stale_frame")
-        if not frame.focus or frame.focus != self.bridge.adapter.focus():
-            raise HTTPException(409, "focus_changed")
-        if (
-            not frame.matches(self.bridge.adapter.device())
-            or frame is not self.frame
-            or not self.healthy()
-        ):
-            raise HTTPException(409, "stale_frame")
-        if self.bridge.now() >= self.tree_until:
-            frame.tree = {"nodes": []}
+            raise TargetRejected("focus_changed")
+        with self.history.lock:
+            if not self.healthy():
+                raise TargetRejected("stale_frame")
+            self.history.lookup(frame_id, self.bridge.now())
+            if item.window_id == self.window_id and self.bridge.now() < self.tree_until:
+                frame.tree = self.frame.tree
         return frame
 
+    async def wait_for_capture(self):
+        # A frame can be awaiting encode or network delivery. Require a new
+        # DXGI poll started after this coordinate request, without taking a
+        # screenshot or holding the emergency-stop gate.
+        boundary = time.monotonic()
+        try:
+            async with asyncio.timeout(FRESH):
+                while self.healthy():
+                    if self.poll_started >= boundary:
+                        return True
+                    self.sample_ready.clear()
+                    await self.sample_ready.wait()
+        except TimeoutError:
+            return False
+        return False
+
+    def verify_target(self, source, step, target):
+        region = target_region(source, step, target)
+        if not self.healthy():
+            raise TargetRejected("stale_frame", region)
+        item = self.history.lookup(source.id, self.bridge.now())
+        if not source.matches(self.bridge.adapter.device()):
+            raise TargetRejected("screen_changed", region)
+        verify_identity(self.bridge.adapter, item, step, target)
+        # Window/UIA reads can block. Sample the version map again after them.
+        with self.history.lock:
+            if not self.healthy():
+                raise TargetRejected("stale_frame", region)
+            item = self.history.lookup(source.id, self.bridge.now())
+            current = self.history.latest
+            if isinstance(step, Window):
+                return
+            if isinstance(step, (Key, Text)):
+                if item.focus_id != current.focus_id:
+                    raise TargetRejected("focus_changed")
+                return
+            if item.window_id != current.window_id:
+                raise TargetRejected("window_changed", region)
+            if isinstance(step, Point):
+                self.history.check_pixels(item, step)
+            if isinstance(step, Element) and (
+                self.bridge.now() >= self.tree_until
+                or source.tree is not self.frame.tree
+            ):
+                raise TargetRejected("element_changed", region)
+
     def read_tree(self, frame_id):
-        source = self.checked(frame_id)
+        source = self.checked(frame_id, tree=True)
         window = self.window_id
         adapter = self.bridge.adapter
         captured_at = datetime.now(UTC).isoformat()
@@ -193,8 +263,12 @@ class ScreenStream:
             or not current.matches(adapter.device())
         ):
             raise HTTPException(409, "focus_changed")
-        current.tree = tree
-        self.tree_until = deadline
+        with self.history.lock:
+            if not self.healthy() or window != self.window_id:
+                raise TargetRejected("focus_changed")
+            self.history.lookup(frame_id, self.bridge.now())
+            self.frame.tree = tree
+            self.tree_until = deadline
         return {
             "tree": tree,
             "captured_at": captured_at,
@@ -211,9 +285,10 @@ class ScreenStream:
             self.reset = True
             self.sampled = float("-inf")
             self.ack = None
+            self.history.clear()
         elif data.startswith("ack:"):
-            if self.frame and data[4:] == self.frame.id:
-                self.ack = self.frame.id
+            if self.history.acknowledge(data[4:], self.bridge.now()):
+                self.ack = self.history.ack
                 self.trace.add("收到画面确认", once=True)
         elif data.startswith("ping:") and data[5:].isascii() and data[5:].isdecimal():
             self.pinged = time.monotonic()
@@ -267,11 +342,13 @@ class ScreenStream:
 
     async def close(self):
         self.closed = True
+        self.sample_ready.set()
         if self.bridge.live is self:
             self.bridge.live = None
         if self.capture_task and self.capture_task is not asyncio.current_task():
             self.capture_task.cancel()
             await asyncio.gather(self.capture_task, return_exceptions=True)
+        self.history.clear()
         await self._close_transport()
 
     async def _pump(self):
@@ -292,24 +369,35 @@ class ScreenStream:
                     self.sampled = float("-inf")
                     self.reset = True
                     self.ack = None
+                    self.history.clear()
+                    self.sample_ready.set()
                     await asyncio.sleep(0.4)
                     continue
                 if self.reset or not self.owns():
                     continue
-                device, focus, patches, pointer, full = sample
+                device, focus, patches, pointer, full, keyboard, damage, initial = (
+                    sample
+                )
                 self.trace.add("桌面捕获成功", once=True)
                 self.polls += 1
-                self.sampled = time.monotonic()
                 previous = self.frame
-                changed_focus = not previous or focus != previous.focus
+                latest = self.history.latest
+                changed_focus = (
+                    not previous
+                    or not latest
+                    or focus != previous.focus
+                    or keyboard != latest.keyboard
+                )
                 screen = device["screen"]
+                fresh_base = (
+                    initial or reset or not previous or not previous.matches(device)
+                )
+                if fresh_base and not full:
+                    self.reset = True
+                    self.history.clear()
+                    continue
                 if changed_focus or patches:
-                    if changed_focus or reset or not previous.matches(device):
-                        self.window_id = secrets.token_urlsafe(12)
-                        self.tree_until = 0
-                    self.sequence += 1
-                    # A new version invalidates coordinates before encoding starts.
-                    self.frame = Frame(
+                    new = Frame(
                         screen,
                         screen,
                         screen["width"],
@@ -319,18 +407,38 @@ class ScreenStream:
                         "live",
                         focus,
                         b"",
-                        previous.tree
-                        if self.tree_until and previous
-                        else {"nodes": []},
+                        {"nodes": []},
                     )
-                    self.frame.id = f"{self.id}.{self.sequence}"
-                    self.ack = None
+                    self.sequence += 1
+                    new.id = f"{self.id}.{self.sequence}"
+                    with self.history.lock:
+                        version = self.history.publish(
+                            new,
+                            self.sequence,
+                            self.bridge.now(),
+                            keyboard=keyboard,
+                            patches=patches,
+                            damage=damage,
+                            reset=fresh_base,
+                        )
+                        if self.window_id != version.window_id:
+                            self.tree_until = 0
+                        elif previous and self.bridge.now() < self.tree_until:
+                            new.tree = previous.tree
+                        self.window_id = version.window_id
+                        self.frame = new
+                        self.ack = self.history.ack
+                self.poll_started = started
+                self.sampled = time.monotonic()
+                self.sample_ready.set()
                 if patches or changed_focus or pointer:
                     header = {
                         "session_id": self.id,
                         "frame_id": self.frame.id,
                         "base_frame_id": None if full else previous.id,
                         "window_id": self.window_id,
+                        "focus_id": self.history.latest.focus_id,
+                        "epoch": self.history.epoch,
                         "controllable": bool(focus),
                         "screen": screen,
                         "encoding": "png",
@@ -343,6 +451,8 @@ class ScreenStream:
                     if self.sequence == 1 and full:
                         self.trace.add("首帧已编码", f"{len(data)} B")
                     await self._send(data)
+                    if not self.reset and (patches or changed_focus):
+                        self.history.mark_sent(self.frame.id)
                     if self.sequence == 1 and full and self.owns() and not self.reset:
                         self.trace.add(
                             "首帧已提交到通道", f"队列 {self.buffered_bytes} B"

@@ -15,6 +15,7 @@ from app.api.origin import bind_origin
 from app.api.routes import routes
 from app.core.config import ROOT, Settings, initialize
 from app.core.control import Bridge
+from app.core.targets import TargetRejected
 
 STATIC = ROOT / "app" / "static"
 HOST = "127.0.0.1"
@@ -87,6 +88,10 @@ def create_app(
             }
         )
         return response
+
+    @app.exception_handler(TargetRejected)
+    async def rejected(request, exc):
+        return JSONResponse({"detail": exc.detail, **exc.regions}, status_code=409)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):

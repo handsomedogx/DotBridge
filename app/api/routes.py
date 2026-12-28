@@ -94,7 +94,7 @@ def routes(bridge: Bridge, public_origin=None):
         live = bridge.live
         current = None
         if bridge.owner is session:
-            if live and live.healthy() and live.ack == live.frame.id:
+            if live and live.healthy() and live.ack:
                 current = live.ack
             elif bridge.frame and bridge.now() < bridge.frame_until:
                 current = bridge.frame.id
@@ -374,8 +374,8 @@ def routes(bridge: Bridge, public_origin=None):
                     reason=exc.detail,
                 )
                 raise
-            # V4 one-shot images are consumed. Live frames stay valid until
-            # superseded or unhealthy. Both paths reserve the action ID once.
+            # V4 one-shot images are consumed. A live observation is rechecked
+            # against the current target on the input thread before each step.
             bridge.active = command.action_id
             bridge.frame = None
             saved = session.receipts[command.action_id]
@@ -412,6 +412,9 @@ def routes(bridge: Bridge, public_origin=None):
                 )
                 if result["frame"]:
                     saved["frame_id"] = result["frame"]["frame_id"]
+                for field in ("target", "change"):
+                    if field in result:
+                        saved[field] = result[field]
             bridge.log(
                 command.actions[0].type if len(command.actions) == 1 else "batch",
                 {"sent": "ok", "paused": "paused"}.get(saved["status"], "error"),

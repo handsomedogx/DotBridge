@@ -214,7 +214,12 @@ def reject_old(page, old_id):
     }""",
         old_id,
     )
-    assert result == [409, "stale_frame"], result
+    assert result[0] == 409 and result[1] in (
+        "stale_frame",
+        "history_missing",
+        "screen_changed",
+        "target_changed",
+    ), result
 
 
 def wait_new(page, old_id, *, full=True):

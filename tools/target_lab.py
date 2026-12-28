@@ -6,6 +6,7 @@ real Windows input. It never connects to a persistent bridge or reads .env.
 """
 
 import argparse
+import asyncio
 import base64
 import ctypes as ct
 import hashlib
@@ -120,9 +121,14 @@ def server(desktop, factory):
             ws_per_message_deflate=False,
         )
         app = uvicorn.Server(cfg)
-        thread = threading.Thread(
-            target=app.run, kwargs={"sockets": [sock]}, daemon=True
-        )
+
+        # Use a dedicated loop so TLS socket teardown is independent of
+        # Playwright's Windows subprocess loop.
+        def run_server():
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                runner.run(app.serve(sockets=[sock]))
+
+        thread = threading.Thread(target=run_server, daemon=True)
         thread.start()
         try:
             wait(lambda: app.started)
@@ -147,12 +153,31 @@ INSTRUMENT = """() => {
     o.changes++; o.data=next; return true;
   };
   const lab = window.lab = {images:0, frames:0, full:0, click:null, clock:null, wallpaper:null};
+  // Align PNG and application-byte counters to the same receive window,
+  // even if a large wallpaper frame is in flight across a sample boundary.
+  const receive=live.receive.bind(live);
+  let imageRemaining=0;
+  live.receive=(link,chunk)=>{
+    if(chunk[0]&4) {
+      let payload=chunk.length-1;
+      if(chunk[0]&1) {
+        const n=new DataView(chunk.buffer,chunk.byteOffset).getUint32(1);
+        const h=JSON.parse(new TextDecoder().decode(chunk.subarray(5,5+n)));
+        imageRemaining=h.regions.reduce((total,r)=>total+r[4],0);
+        payload-=n+4;
+      }
+      const amount=Math.min(payload,imageRemaining);
+      lab.images+=amount;
+      imageRemaining-=amount;
+    }
+    receive(link,chunk);
+  };
   const version = id => Number(id.split('.').at(-1));
   const draw = live.onFrame;
   live.onFrame = f => {
     const now=performance.now();
     lab.first ??= now;
-    lab.images += f.image_bytes; lab.frames++;
+    lab.frames++;
     if (f.base_frame_id===null) lab.full++;
     if(lab.clock) changed(lab.clock);
     if(lab.wallpaper) changed(lab.wallpaper);
@@ -249,6 +274,9 @@ def bench(pw, desktop, factory, report):
             report.update(
                 page.evaluate("""() => ({route:live.link.route,first_ms:Math.round(lab.first-lab.begin),
                 resolution:[frame.width,frame.height]})""")
+            )
+            report.setdefault("connections", []).append(
+                {"stage": report["stage"], "first_ms": report["first_ms"]}
             )
             yield page
             assert sockets == [True] and page.evaluate("live.link?.route==='WSS'")
@@ -471,7 +499,8 @@ def edge_clicks(page, desktop, rows, test, count):
 
 @contextmanager
 def cover(desktop, point):
-    # Independent top-level Win32 static window, no focus or activation.
+    # Use a nonactivating top-level button. Win32 hit-testing can skip
+    # STATIC controls entirely, even when they cover the test point.
     user = ct.WinDLL("user32", use_last_error=True)
     user.CreateWindowExW.restype = wt.HWND
     user.CreateWindowExW.argtypes = [
@@ -495,9 +524,9 @@ def cover(desktop, point):
         x, y = point["x"], point["y"]
         hwnd = user.CreateWindowExW(
             0x08000088,
-            "STATIC",
-            "",
-            0x90000004,
+            "BUTTON",
+            "Occlusion test",
+            0x90000000,
             x - 70,
             y - 42,
             140,
@@ -511,7 +540,7 @@ def cover(desktop, point):
             raise ct.WinError(ct.get_last_error())
         try:
             user.UpdateWindow(wt.HWND(hwnd))
-            assert user.WindowFromPoint(wt.POINT(x, y)) == hwnd
+            wait(lambda: user.WindowFromPoint(wt.POINT(x, y)) == hwnd, 2)
             desktop.verify()
             yield
         finally:
@@ -585,7 +614,26 @@ def traffic(page, desktop, report, seconds):
     ) as panel:
         try:
             pid = int(panel.stdout.readline())
-            wait(lambda: (f := desktop.focus()) and f.pid == pid)
+
+            # No input is delivered during the static measurement. Windows
+            # may refuse keyboard focus even when the opaque panel is visible.
+            def covers_display():
+                with desktop._physical_pixels():
+                    return all(
+                        desktop._window_pid(
+                            desktop._user.WindowFromPhysicalPoint(wt.POINT(x, y))
+                        )
+                        == pid
+                        for x, y in (
+                            (24, 24),
+                            (width - 24, 24),
+                            (width // 2, height // 2),
+                            (24, height - 24),
+                            (width - 24, height - 24),
+                        )
+                    )
+
+            wait(covers_display, 5)
             page.wait_for_timeout(1600)
             report["static"] = meter(page, width, height, seconds)
         finally:
@@ -624,10 +672,28 @@ def simulate(pw, result):
 
 
 def real(pw, args, result):
+    import winreg
+
+    import psutil
+
     from app.adapters.dxgi import DxgiCapture
 
     desktop = LabTarget()
     screen = desktop.device()["screen"]
+    result["wallpaper_engine_running"] = any(
+        p.info.get("name", "").lower() in ("wallpaper64.exe", "wallpaper32.exe")
+        for p in psutil.process_iter(["name"])
+    )
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+        ) as reg:
+            result["taskbar_seconds_enabled"] = (
+                winreg.QueryValueEx(reg, "ShowSecondsInSystemClock")[0] == 1
+            )
+    except OSError:
+        result["taskbar_seconds_enabled"] = None
     assert screen["x"] == screen["y"] == 0 and screen["width"] >= 1350
     ready = threading.Event()
     ready.set()

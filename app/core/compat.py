@@ -54,7 +54,8 @@ class SocketStream(ScreenStream):
             end = pos + WS_CHUNK
             flags = 4 | int(pos == 0) | (2 if end >= len(data) else 0)
             await self._write(bytes([flags]) + data[pos:end])
-            await asyncio.sleep(0)
+            if end < len(data):
+                await asyncio.sleep(0)
 
     async def receive(self):
         while self.owns():

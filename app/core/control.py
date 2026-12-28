@@ -27,6 +27,7 @@ from app.api.models import (
 from app.core.config import Settings
 from app.core.ice_trace import IceTrace
 from app.core.screen import Frame, capture_frame
+from app.core.targets import TargetRejected, target_region
 
 
 @dataclass(eq=False)
@@ -301,7 +302,9 @@ class Bridge:
             raise HTTPException(409, "stale_frame")
         # Validate the entire plan before the first irreversible input.
         for step in getattr(request, "actions", [action]):
-            self.resolve(frame, step)
+            target = self.resolve(frame, step)
+            if session.streaming:
+                self.live.verify_target(frame, step, target)
         self.copy_grant = None
         # Reserve before dispatch. A partially sent Windows input must never be retried.
         self.used[request.action_id] = self.now() + self.config.session_ttl
@@ -321,7 +324,9 @@ class Bridge:
         }
         return frame
 
-    def dispatch(self, action: Step, frame: Frame, target, cancelled=None):
+    def dispatch(
+        self, action: Step, frame: Frame, target, cancelled=None, final_check=None
+    ):
         try:
             if isinstance(action, Click):
                 self.adapter.click(*target, action.button, action.count)
@@ -342,12 +347,23 @@ class Bridge:
             elif isinstance(action, Text):
                 self.adapter.type_text(action.text)
             elif isinstance(action, Element):
-                self.adapter.element(frame.focus, target, action.action, action.value)
+                if (
+                    final_check
+                    and getattr(self.adapter, "supports_element_final_check", False)
+                    is True
+                ):
+                    self.adapter.element(
+                        frame.focus, target, action.action, action.value, final_check
+                    )
+                else:
+                    self.adapter.element(
+                        frame.focus, target, action.action, action.value
+                    )
             elif isinstance(action, Window):
                 self.adapter.switch_window(target)
         except InterruptedError:
             raise HTTPException(409, "stopped") from None
-        except ValueError:
+        except ValueError as exc:
             reason = (
                 "element_changed"
                 if isinstance(action, Element)
@@ -355,6 +371,15 @@ class Bridge:
                 if isinstance(action, Window)
                 else "invalid_point"
             )
+            if frame.mode == "live":
+                if isinstance(action, Element) and str(exc) in (
+                    "element_occluded",
+                    "focus_changed",
+                ):
+                    reason = str(exc)
+                raise TargetRejected(
+                    reason, target_region(frame, action, target)
+                ) from None
             raise HTTPException(409, reason) from None
         except (OSError, RuntimeError):
             self.frame = None
