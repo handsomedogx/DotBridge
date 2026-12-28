@@ -1,0 +1,138 @@
+{
+  "direct-calculator": {
+    "verified_by_uia": "7 + 5 = 12",
+    "actions": [
+      [
+        "click",
+        [
+          1068,
+          507
+        ],
+        5
+      ],
+      [
+        "element",
+        null,
+        22
+      ],
+      [
+        "key",
+        null,
+        4
+      ],
+      [
+        "key",
+        null,
+        4
+      ]
+    ],
+    "first_ms": 1980.8999999985099,
+    "candidates": [
+      "host",
+      "host"
+    ],
+    "frames": 21,
+    "screen_requests": 0
+  },
+  "direct-edge": {
+    "verified_by_uia": "Recorded V6-test",
+    "actions": [
+      [
+        "click",
+        [
+          156,
+          440
+        ],
+        4
+      ],
+      [
+        "text",
+        null,
+        9
+      ],
+      [
+        "click",
+        [
+          694,
+          440
+        ],
+        7
+      ]
+    ],
+    "first_ms": 1918.5,
+    "candidates": [
+      "host",
+      "host"
+    ],
+    "frames": 17,
+    "screen_requests": 0
+  },
+  "relay-calculator": {
+    "verified_by_uia": "7 + 5 = 12",
+    "actions": [
+      [
+        "click",
+        [
+          1068,
+          507
+        ],
+        7
+      ],
+      [
+        "element",
+        null,
+        22
+      ],
+      [
+        "key",
+        null,
+        4
+      ],
+      [
+        "key",
+        null,
+        7
+      ]
+    ],
+    "first_ms": 1373.800000000745,
+    "candidates": [
+      "relay",
+      "relay"
+    ],
+    "frames": 21,
+    "screen_requests": 0
+  },
+  "relay-edge": {
+    "verified_by_uia": "Recorded V6-test",
+    "actions": [
+      [
+        "click",
+        [
+          156,
+          440
+        ],
+        4
+      ],
+      [
+        "text",
+        null,
+        9
+      ],
+      [
+        "click",
+        [
+          694,
+          440
+        ],
+        4
+      ]
+    ],
+    "first_ms": 1404.0999999996275,
+    "candidates": [
+      "relay",
+      "relay"
+    ],
+    "frames": 18,
+    "screen_requests": 0
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "resolution": {
+    "x": 0,
+    "y": 0,
+    "width": 1920,
+    "height": 1080
+  },
+  "dpi": 96,
+  "first_ms": 1963.2000000011176,
+  "first_png_bytes": 25897,
+  "static_seconds": 60.002,
+  "static_versions": 0,
+  "static_image_bytes": 0,
+  "static_wire_bytes": 29046,
+  "samples": 1285,
+  "state": "static",
+  "candidates": [
+    "host",
+    "host"
+  ],
+  "timer": {
+    "time": 63129.5,
+    "bytes": 950,
+    "full": false,
+    "count": 1,
+    "area": 2183
+  },
+  "pause": {
+    "network": "connected",
+    "valid": false,
+    "status": 409,
+    "reason": "stale_frame",
+    "state": "stale"
+  },
+  "move_image_bytes": 0,
+  "scroll": [
+    "sent",
+    null,
+    [
+      250,
+      455
+    ],
+    false
+  ],
+  "drag": [
+    "sent",
+    null,
+    [
+      550,
+      650
+    ],
+    false
+  ],
+  "reconnect_full": true,
+  "compared_region": [
+    100,
+    80,
+    680,
+    640
+  ],
+  "pixel_checks": 6,
+  "screen_requests": 0
+}

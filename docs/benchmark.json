@@ -1,0 +1,179 @@
+{
+  "v4": {
+    "resolution": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080
+    },
+    "dpi": 96,
+    "first_ms": 102.5,
+    "first_image_bytes": 25618,
+    "static": {
+      "samples": 19,
+      "seconds": 5.013,
+      "process_cpu": 0.019,
+      "host_cpu": 4.258,
+      "gpu0": 0.211,
+      "image_bytes": 0
+    },
+    "dynamic": {
+      "samples": 41,
+      "seconds": 10.805,
+      "process_cpu": 0.442,
+      "host_cpu": 4.041,
+      "gpu0": 1.073,
+      "image_bytes": 620736
+    },
+    "ms": [
+      119,
+      121.7,
+      119.7,
+      112.9,
+      110.9,
+      110.4,
+      111.5,
+      115.8,
+      116.9,
+      116.4,
+      116.8,
+      118.2,
+      117.4,
+      111.2,
+      112.1,
+      111.1,
+      114.5,
+      117.9,
+      121.4,
+      108.2,
+      111.7,
+      110.9,
+      111.9,
+      110.6
+    ],
+    "p50_ms": 113.7,
+    "p95_ms": 121.4
+  },
+  "direct": {
+    "resolution": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080
+    },
+    "dpi": 96,
+    "first_ms": 1999.5,
+    "first_image_bytes": 25618,
+    "static": {
+      "samples": 19,
+      "seconds": 5.016,
+      "process_cpu": 0.039,
+      "host_cpu": 2.732,
+      "gpu0": 0.211,
+      "image_bytes": 0,
+      "channel_bytes": 2384
+    },
+    "ice": [
+      "host",
+      "host"
+    ],
+    "dynamic": {
+      "samples": 41,
+      "seconds": 10.807,
+      "process_cpu": 0.146,
+      "host_cpu": 2.998,
+      "gpu0": 2.122,
+      "image_bytes": 43696,
+      "channel_bytes": 56444
+    },
+    "ms": [
+      14,
+      14.2,
+      12.9,
+      13,
+      15.4,
+      12.7,
+      13.1,
+      15.5,
+      12.9,
+      12,
+      12.4,
+      12.5,
+      15.7,
+      12.7,
+      14.9,
+      12.5,
+      12.1,
+      12.4,
+      12.3,
+      12.3,
+      12.4,
+      16,
+      15.4,
+      15.5
+    ],
+    "p50_ms": 12.9,
+    "p95_ms": 15.7
+  },
+  "relay": {
+    "resolution": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080
+    },
+    "dpi": 96,
+    "first_ms": 1478.1,
+    "first_image_bytes": 25618,
+    "static": {
+      "samples": 19,
+      "seconds": 5.011,
+      "process_cpu": 0.019,
+      "host_cpu": 2.663,
+      "gpu0": 0.368,
+      "image_bytes": 0,
+      "channel_bytes": 2384
+    },
+    "ice": [
+      "relay",
+      "relay"
+    ],
+    "dynamic": {
+      "samples": 41,
+      "seconds": 10.807,
+      "process_cpu": 0.136,
+      "host_cpu": 3.702,
+      "gpu0": 2.098,
+      "image_bytes": 43696,
+      "channel_bytes": 56442
+    },
+    "ms": [
+      12.9,
+      12,
+      12.1,
+      11.5,
+      11.6,
+      12.1,
+      11.1,
+      16.1,
+      11.2,
+      13.4,
+      11.2,
+      12.2,
+      12.1,
+      11.5,
+      14.6,
+      11.1,
+      11,
+      11.8,
+      10.8,
+      12.5,
+      10.7,
+      10.5,
+      13.8,
+      14.5
+    ],
+    "p50_ms": 11.9,
+    "p95_ms": 14.6
+  }
+}
