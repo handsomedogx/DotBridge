@@ -342,9 +342,17 @@ class LiveScreen {
     if (link.channel?.readyState === 'open') {
       link.channel.send('ping:' + Math.floor(now));
       link.firstPing ??= now;
-      if (now - (link.probed || link.firstPing) > 4500) return this.lost(link,'数据通道探测超时');
+      // Ordered frame chunks can queue ahead of a pong on a slow relay. Bytes
+      // prove network progress only. They never renew capture or input validity.
+      const lastProbe = link.probed || link.firstPing;
+      const receiving = link.lastChunkAt && now - link.lastChunkAt < 4500;
+      if (now - lastProbe > 4500 && (!receiving || (link.frame && now - lastProbe > 15000))) {
+        return this.lost(link,'数据通道探测超时');
+      }
       // Probes can still succeed while the browser's decoder has stopped.
-      if (link.behindSince && now - link.behindSince > 4500) return this.lost(link,'画面解码未推进');
+      if (link.behindSince && now - link.behindSince > 4500 && !(receiving && link.parts)) {
+        return this.lost(link,'画面解码未推进');
+      }
       if (!link.frame && !link.delayed && now - link.firstPing > 2500) {
         link.delayed = true;
         this.log(link,'首帧仍未绘制',link.size ? '已收 '+link.size+' B' : '未收到图像分片',true,true);
@@ -412,6 +420,7 @@ class LiveScreen {
         return;
       }
       if (chunk[0] < 4 || chunk[0] > 7) throw Error();
+      link.lastChunkAt = performance.now();
       if (!link.firstChunk) {
         link.firstChunk = true;
         this.log(link,'收到首个图像分片',chunk.length+' B',false,true);

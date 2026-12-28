@@ -9,7 +9,6 @@ import time
 from contextlib import nullcontext
 from datetime import UTC, datetime
 
-from app.core.cloudflare_turn import resolve_turn
 from app.core.config import Settings
 from app.main import create_app
 from tools.lab import browser, serve, wait
@@ -26,6 +25,7 @@ def selected(page):
       const candidates = [s.get(pair.localCandidateId),s.get(pair.remoteCandidateId)];
       return {
         route:$('streamRoute').textContent, candidates:candidates.map(c => c.candidateType),
+        relay_protocol:candidates[0].relayProtocol || null,
         relay_ips:candidates.filter(c => c.candidateType === 'relay').map(c => c.address),
         rtt_ms: link.rtt, ice_rtt_ms:link.iceRtt, bytes:link.totalBytes,
         display:['streamDelay','streamRate','streamTotal'].map(k => $(k).textContent)
@@ -58,7 +58,7 @@ def without_host_candidates(route):
     route.fulfill(response=response, json=answer)
 
 
-def run(local=None, blocked=False):
+def run(local=None, blocked=False, reject_udp=False):
     source = (
         Settings(
             password=secrets.token_urlsafe(32),
@@ -67,12 +67,10 @@ def run(local=None, blocked=False):
             turn_credential=local[2],
         )
         if local
-        else resolve_turn(Settings.load())
+        else Settings.load()
     )
-    if (
-        not source.turn_url
-        or source.ice_policy != "all"
-        or not source.ice_plan("relay")[0]
+    if source.ice_policy != "all" or (
+        not source.cf_turn_key_id and not source.ice_plan("relay")[0]
     ):
         raise RuntimeError("Check V6 test TURN credentials and policy")
     desktop = Desktop()
@@ -81,8 +79,12 @@ def run(local=None, blocked=False):
         settings = Settings(
             password=secrets.token_urlsafe(32),
             port=sock.getsockname()[1],
+            cf_turn_key_id=source.cf_turn_key_id,
+            cf_turn_key_api_token=source.cf_turn_key_api_token,
             stun_url=source.stun_url,
             turn_url=source.turn_url,
+            turn_tcp_url=source.turn_tcp_url,
+            turn_tls_url=source.turn_tls_url,
             turn_user=source.turn_user,
             turn_credential=source.turn_credential,
             turn_expires_at=source.turn_expires_at,
@@ -100,6 +102,21 @@ def run(local=None, blocked=False):
                 else "direct channel closed",
             }
             offers = []
+            preparations = []
+            if reject_udp:
+                report["simulated_udp_failure"] = True
+
+                def reject_first(route):
+                    assert route.request.post_data_json["transport"] == "udp"
+                    route.fulfill(status=200, json={"reservation": None})
+
+                page.route("**/api/live/prepare", reject_first, times=1)
+
+            def record_prepare(req):
+                if req.url.endswith("/api/live/prepare"):
+                    preparations.append(req.post_data_json["transport"])
+
+            page.on("request", record_prepare)
             answer_counts = []
 
             def record_answer(res):
@@ -146,14 +163,16 @@ def run(local=None, blocked=False):
                     lambda: page.evaluate(
                         "valid() && live.link.route==='TURN' && live.link.bps>0"
                     ),
-                    25,
+                    75,
                 )
             except TimeoutError:
                 print(
                     json.dumps(
                         {
                             "offers": offers,
+                            "preparations": preparations,
                             "answers": answer_counts,
+                            "events": page.evaluate("live.events"),
                             "fallback": "timeout",
                         }
                     )
@@ -175,10 +194,11 @@ def run(local=None, blocked=False):
             assert report["relay"]["public_relays"] == (
                 0 if local else candidates.count("relay")
             ), report
-            assert (
-                offers in (["host", "relay"], ["host", "relay", "direct"])
-                and not desktop.clicks
-            )
+            assert offers[0] == "host" and "relay" in offers and not desktop.clicks
+            assert preparations[-1] == report["relay"]["relay_protocol"]
+            if reject_udp:
+                assert preparations[0] == "udp" and preparations[-1] in ("tcp", "tls")
+            report["preparations"] = preparations
             report["offers"] = offers
             report["answers"] = answer_counts
             report["verified_canvas"] = ([] if blocked else ["direct"]) + [
@@ -202,6 +222,19 @@ if __name__ == "__main__":
         action="store_true",
         help="Remove direct candidates from the initial test exchange",
     )
+    parser.add_argument(
+        "--reject-udp",
+        action="store_true",
+        help="Simulate a failed UDP reservation in the disposable test server",
+    )
     args = parser.parse_args()
+    if args.reject_udp and not args.public:
+        parser.error("--reject-udp needs public relay alternatives")
     with nullcontext() if args.public else local_turn() as endpoint:
-        print(json.dumps(run(endpoint, args.blocked), ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                run(endpoint, args.blocked, args.reject_udp),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )

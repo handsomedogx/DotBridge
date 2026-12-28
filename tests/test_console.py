@@ -503,3 +503,27 @@ def test_no_webrtc_in_browser_explains_zero_bytes(page, console):
     )
     assert not page.evaluate("valid()")
     assert not desktop.events
+
+
+def test_relay_bytes_only_extend_network_watchdog(page, console):
+    origin, _ = console
+    page.goto(origin)
+    result = page.evaluate("""() => {
+      const display = new LiveScreen(null, null, {onState: () => {}});
+      const now = performance.now();
+      const link = display.link = {
+        pc:{connectionState:'connected'}, channel:{readyState:'open',send:() => {}},
+        frame:{frame_id:'old',controllable:true}, paintedVersion:1,
+        ready:true, probed:now-5000, sampled:now-5000, last:now,
+        bytes:0, totalBytes:0, firstPing:now-6000
+      };
+      let disconnected = false;
+      display.lost = () => { disconnected = true; };
+      display.receive(link,new Uint8Array([5,10,20]));
+      display.tick(link);
+      const before = [disconnected, display.valid('old')];
+      link.lastChunkAt = now-4600;
+      display.tick(link);
+      return [...before, disconnected];
+    }""")
+    assert result == [False, False, True]

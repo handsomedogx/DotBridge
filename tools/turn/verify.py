@@ -7,8 +7,9 @@ import socket
 import time
 from datetime import UTC, datetime
 
-from app.core.cloudflare_turn import resolve_turn
-from app.core.config import Settings
+from aiortc.rtcicetransport import parse_stun_turn_uri
+
+from app.core.config import Settings, turn_transport
 from app.main import create_app
 from tools.check_ice import selected
 from tools.lab import browser, serve, wait
@@ -17,7 +18,8 @@ from tools.synthetic import Capture, Desktop, verify_pixels
 
 def measure(transport, source):
     # Never attach this probe to the active Windows bridge or its lease.
-    source.ice_plan("relay", transport)
+    if not source.cf_turn_key_id:
+        source.ice_plan("relay", transport)
     report = {"utc": datetime.now(UTC).isoformat(), "mode": transport, "ok": False}
     desktop = Desktop()
     with socket.socket() as sock:
@@ -25,6 +27,8 @@ def measure(transport, source):
         settings = Settings(
             password=secrets.token_urlsafe(),
             port=sock.getsockname()[1],
+            cf_turn_key_id=source.cf_turn_key_id,
+            cf_turn_key_api_token=source.cf_turn_key_api_token,
             stun_url=source.stun_url,
             turn_url=source.turn_url,
             turn_tcp_url=source.turn_tcp_url,
@@ -44,6 +48,14 @@ def measure(transport, source):
                     body = req.post_data_json
                     offers.append([body["route"], body.get("transport")])
 
+            def ports(response):
+                if response.url.endswith("/api/live/config") and response.ok:
+                    for server in response.json()["iceServers"]:
+                        url = server["urls"]
+                        if url.startswith("turn") and turn_transport(url) == transport:
+                            report["port"] = parse_stun_turn_uri(url)["port"]
+
+            page.on("response", ports)
             page.on("request", record)
             page.goto(f"http://127.0.0.1:{settings.port}/")
             page.fill("#password", settings.password)
@@ -77,13 +89,12 @@ def measure(transport, source):
                     wait(lambda: page.evaluate("live.link?.confirmed"), 7)
                     page.wait_for_timeout(350)
                     stats = report["stats"] = selected(page)
-                    report["browser_relay_protocol"] = page.evaluate(
-                        "live.link.relayProtocol"
-                    )
+                    report["browser_relay_protocol"] = stats["relay_protocol"]
                     report["image_and_patch_verified"] = True
                     report["ok"] = (
                         offers == [["relay", transport]]
                         and stats["candidates"] == ["relay", "relay"]
+                        and (not source.cf_turn_key_id or stats["public_relays"] == 2)
                         and report["browser_relay_protocol"] == transport
                     )
             except TimeoutError:
@@ -102,6 +113,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("transport", choices=("udp", "tcp", "tls"))
     args = parser.parse_args()
-    result = measure(args.transport, resolve_turn(Settings.load()))
+    result = measure(args.transport, Settings.load())
     print(json.dumps(result, ensure_ascii=False, indent=2))
     raise SystemExit(0 if result["ok"] else 1)

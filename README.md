@@ -59,7 +59,7 @@ uv pip install -r requirements-dev.txt
 
 从 [Realtime → TURN Server](https://dash.cloudflare.com/?to=/:account/realtime/turn) 为 V6 创建 TURN Key。将 Key ID（uid）填入 `DOTBRIDGE_CF_TURN_KEY_ID`，将仅在创建时显示的 Secret 填入 `DOTBRIDGE_CF_TURN_KEY_API_TOKEN`。两者只写入当前工作区的 `.env`，不要误用隧道令牌、账户 API Token 或旧的 `DOTBRIDGE_TURN_CREDENTIAL`。保留 `DOTBRIDGE_PORT=8765`、原有隧道设置和 `DOTBRIDGE_ICE_POLICY=all`。配置后重启 V6 才生效。
 
-设置这两个字段后，静态试用中继配置和旧到期时间会被忽略。获得独占控制后，服务器使用[官方短期凭据接口](https://developers.cloudflare.com/realtime/turn/generate-credentials/)签发凭据，缓存到本次控制结束，重新协商时检查剩余时长。签发时长为登录会话上限加 300 秒。浏览器只能取得短期 ICE 用户名及密码。自动模式下签发失败仍能直连，强制中继模式会显示错误。按当前网络的测试情况优先使用 Cloudflare 返回的 TLS 443，另支持 UDP 和 TCP 3478。
+设置这两个字段后，静态试用中继配置和旧到期时间会被忽略。获得独占控制后，服务器使用[官方短期凭据接口](https://developers.cloudflare.com/realtime/turn/generate-credentials/)签发凭据，缓存到本次控制结束，重新协商时检查剩余时长。签发时长为登录会话上限加 300 秒。浏览器只能取得短期 ICE 用户名及密码。自动模式下签发失败仍能直连，强制中继模式会显示错误。按当前测试网络的实际传图结果，优先从 Cloudflare 返回的地址中选取 UDP 3478、TCP 80、TLS 5349。
 
 ### 工作台入口与静态中继
 

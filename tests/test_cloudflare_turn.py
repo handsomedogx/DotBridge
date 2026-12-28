@@ -21,6 +21,7 @@ RESPONSE = {
             "urls": [
                 "turn:turn.cloudflare.com:3478?transport=udp",
                 "turn:turn.cloudflare.com:3478?transport=tcp",
+                "turn:turn.cloudflare.com:80?transport=tcp",
                 "turns:turn.cloudflare.com:5349?transport=tcp",
                 "turns:turn.cloudflare.com:443?transport=tcp",
                 "turn:untrusted.invalid:3478",
@@ -47,6 +48,7 @@ def settings(**extra):
 def opener(monkeypatch):
     def post(request, timeout):
         assert timeout <= 8
+        assert request.get_header("User-agent") == "DotBridge/6.0"
         assert (
             request.full_url
             == f"https://rtc.live.cloudflare.com/v1/turn/keys/{KEY}/credentials/generate-ice-servers"
@@ -73,7 +75,8 @@ def test_server_key_is_distinct_from_client_credentials(opener):
     assert (
         issued.turn_user == "short-user" and issued.turn_credential == "short-password"
     )
-    assert issued.turn_tls_url == "turns:turn.cloudflare.com:443?transport=tcp"
+    assert issued.turn_tls_url == "turns:turn.cloudflare.com:5349?transport=tcp"
+    assert issued.turn_tcp_url == "turn:turn.cloudflare.com:80?transport=tcp"
     assert set(issued.turn_endpoints()) == {"udp", "tcp", "tls"}
     assert (
         cf._NoRedirect().redirect_request(

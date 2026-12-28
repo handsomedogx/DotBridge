@@ -9,20 +9,20 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from app.core.config import Settings
 
-# Select only endpoints advertised by the authenticated response. Prefer TLS
-# on 443 because 5349 was unreliable on this test network.
+# Use only endpoints Cloudflare actually issued. Order by verified full-frame
+# delivery on the test network, rather than allocation success alone.
 _STUN = "stun:stun.cloudflare.com:3478"
 _UDP = (
     "turn:turn.cloudflare.com:3478?transport=udp",
     "turn:turn.cloudflare.com:443?transport=udp",
 )
 _TCP = (
-    "turn:turn.cloudflare.com:3478?transport=tcp",
     "turn:turn.cloudflare.com:80?transport=tcp",
+    "turn:turn.cloudflare.com:3478?transport=tcp",
 )
 _TLS = (
-    "turns:turn.cloudflare.com:443?transport=tcp",
     "turns:turn.cloudflare.com:5349?transport=tcp",
+    "turns:turn.cloudflare.com:443?transport=tcp",
 )
 
 
@@ -47,7 +47,7 @@ def resolve_turn(settings: Settings) -> Settings:
     req = Request(
         url,
         data=json.dumps({"ttl": ttl}).encode("ascii"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "User-Agent": "DotBridge/6.0"},
     )
     req.add_unredirected_header(
         "Authorization", "Bearer " + settings.cf_turn_key_api_token

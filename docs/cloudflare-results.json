@@ -1,0 +1,1108 @@
+{
+  "date": "2026-12-28",
+  "test_environment": "Same Windows host. DXGI direct on port 8765. Isolated generated pixels for public Cloudflare relays. No application input.",
+  "direct": [
+    {
+      "utc": "2026-12-28T04:28:10.477831+00:00",
+      "port": 8765,
+      "source": "Windows DXGI",
+      "mode": "direct",
+      "cf": {
+        "error": null,
+        "urls": [
+          "stun:stun.cloudflare.com:3478",
+          "turn:turn.cloudflare.com:3478?transport=udp",
+          "turn:turn.cloudflare.com:3478?transport=tcp",
+          "turns:turn.cloudflare.com:443?transport=tcp"
+        ],
+        "transports": [
+          "udp",
+          "tcp",
+          "tls"
+        ],
+        "ttl_seconds": 3867
+      },
+      "ready_ms": 3791,
+      "stats": {
+        "route": "直连 UDP",
+        "candidates": [
+          "host",
+          "host"
+        ],
+        "relay_protocol": null,
+        "rtt_ms": 1.800000000745058,
+        "ice_rtt_ms": 0,
+        "bytes": 765809,
+        "display": [
+          "RTT 3 ms",
+          "↑ 650.9 KiB/s",
+          "累计 722.2 KiB"
+        ],
+        "public_relays": 0
+      },
+      "size": [
+        1920,
+        1080
+      ],
+      "server_ack": true,
+      "ok": true
+    },
+    {
+      "utc": "2026-12-28T04:37:40.357228+00:00",
+      "port": 8765,
+      "source": "Windows DXGI",
+      "mode": "direct",
+      "cf": {
+        "error": null,
+        "urls": [
+          "stun:stun.cloudflare.com:3478",
+          "turn:turn.cloudflare.com:3478?transport=udp",
+          "turn:turn.cloudflare.com:80?transport=tcp",
+          "turns:turn.cloudflare.com:5349?transport=tcp"
+        ],
+        "transports": [
+          "udp",
+          "tcp",
+          "tls"
+        ],
+        "ttl_seconds": 3867
+      },
+      "ready_ms": 3362,
+      "stats": {
+        "route": "直连 UDP",
+        "candidates": [
+          "host",
+          "host"
+        ],
+        "relay_protocol": null,
+        "rtt_ms": 1.5,
+        "ice_rtt_ms": 1,
+        "bytes": 390804,
+        "display": [
+          "RTT 2 ms",
+          "↑ 256.1 KiB/s",
+          "累计 356.7 KiB"
+        ],
+        "public_relays": 0
+      },
+      "size": [
+        1920,
+        1080
+      ],
+      "server_ack": true,
+      "ok": true
+    }
+  ],
+  "portal": {
+    "utc": "2026-12-28T04:38:17.131774+00:00",
+    "http": [
+      {
+        "scope": "loopback",
+        "path": "/",
+        "status": 200,
+        "verified": true,
+        "attempts": 1
+      },
+      {
+        "scope": "loopback",
+        "path": "/static/live.js",
+        "status": 200,
+        "verified": true,
+        "attempts": 1
+      },
+      {
+        "scope": "loopback",
+        "path": "/api/live/config",
+        "status": 401,
+        "verified": true,
+        "attempts": 1
+      },
+      {
+        "scope": "HTTPS",
+        "path": "/",
+        "status": 200,
+        "verified": true,
+        "attempts": 1
+      },
+      {
+        "scope": "HTTPS",
+        "path": "/static/live.js",
+        "status": 200,
+        "verified": true,
+        "attempts": 1
+      },
+      {
+        "scope": "HTTPS",
+        "path": "/api/live/config",
+        "status": 401,
+        "verified": true,
+        "attempts": 1
+      }
+    ]
+  },
+  "forced": [
+    {
+      "utc": "2026-12-28T04:35:14.780096+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "port": 80,
+      "offers": [
+        [
+          "relay",
+          "tcp"
+        ]
+      ],
+      "watchdog_adjusted": false,
+      "first_paint_ms": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:35:26.777483+00:00",
+      "mode": "tls",
+      "ok": false,
+      "port": 5349,
+      "offers": [],
+      "watchdog_adjusted": false,
+      "first_paint_ms": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:35:35.075782+00:00",
+      "mode": "udp",
+      "ok": true,
+      "port": 3478,
+      "ready_ms": 7396,
+      "stats": {
+        "route": "TURN 中继 UDP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "udp",
+        "rtt_ms": 385.1000000014901,
+        "ice_rtt_ms": 385,
+        "bytes": 59611,
+        "display": [
+          "RTT 385 ms",
+          "↑ 7.99 KiB/s",
+          "累计 58.2 KiB"
+        ],
+        "public_relays": 2
+      },
+      "browser_relay_protocol": "udp",
+      "image_and_patch_verified": true,
+      "offers": [
+        [
+          "relay",
+          "udp"
+        ]
+      ],
+      "watchdog_adjusted": false,
+      "first_paint_ms": 7361,
+      "errors": []
+    },
+    {
+      "utc": "2026-12-28T04:37:23.672810+00:00",
+      "mode": "tls",
+      "ok": true,
+      "port": 5349,
+      "ready_ms": 7303,
+      "stats": {
+        "route": "TURN 中继 TLS",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "tls",
+        "rtt_ms": 336,
+        "ice_rtt_ms": 363,
+        "bytes": 59610,
+        "display": [
+          "RTT 336 ms",
+          "↑ 2.47 KiB/s",
+          "累计 58.2 KiB"
+        ],
+        "public_relays": 2
+      },
+      "browser_relay_protocol": "tls",
+      "image_and_patch_verified": true,
+      "offers": [
+        [
+          "relay",
+          "tls"
+        ]
+      ],
+      "watchdog_adjusted": false,
+      "first_paint_ms": 7097,
+      "errors": []
+    },
+    {
+      "utc": "2026-12-28T04:37:34.888939+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "port": 80,
+      "offers": [
+        [
+          "relay",
+          "tcp"
+        ]
+      ],
+      "watchdog_adjusted": false,
+      "first_paint_ms": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:37:56.265843+00:00",
+      "mode": "tcp",
+      "ok": true,
+      "port": 80,
+      "ready_ms": 8305,
+      "stats": {
+        "route": "TURN 中继 TCP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "tcp",
+        "rtt_ms": 523.1000000014901,
+        "ice_rtt_ms": 517,
+        "bytes": 59612,
+        "display": [
+          "RTT 419 ms",
+          "↑ 20.9 KiB/s",
+          "累计 58.1 KiB"
+        ],
+        "public_relays": 2
+      },
+      "browser_relay_protocol": "tcp",
+      "image_and_patch_verified": true,
+      "offers": [
+        [
+          "relay",
+          "tcp"
+        ]
+      ],
+      "watchdog_adjusted": false,
+      "first_paint_ms": 8275,
+      "errors": [
+        "首帧仍未绘制 已收 49149 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:38:07.983143+00:00",
+      "mode": "udp",
+      "ok": false,
+      "port": 3478,
+      "offers": [
+        [
+          "relay",
+          "udp"
+        ]
+      ],
+      "watchdog_adjusted": false,
+      "first_paint_ms": 8971,
+      "errors": [
+        "首帧仍未绘制 已收 16383 B",
+        "数据通道探测超时 ICE connected / PC connected / 通道 open / 56338 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:38:19.519046+00:00",
+      "mode": "tls",
+      "ok": false,
+      "port": 5349,
+      "offers": [],
+      "watchdog_adjusted": false,
+      "first_paint_ms": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:39:25.678346+00:00",
+      "mode": "udp",
+      "ok": false,
+      "port": 3478,
+      "offers": [],
+      "watchdog_adjusted": true,
+      "first_paint_ms": null,
+      "errors": [
+        "浏览器未取得 TURN UDP 候选 ICE new / PC new / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:39:38.557012+00:00",
+      "mode": "tcp",
+      "ok": true,
+      "port": 80,
+      "ready_ms": 9255,
+      "stats": {
+        "route": "TURN 中继 TCP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "tcp",
+        "rtt_ms": 375.5,
+        "ice_rtt_ms": 463,
+        "bytes": 59494,
+        "display": [
+          "RTT 430 ms",
+          "↑ 20.8 KiB/s",
+          "累计 58.0 KiB"
+        ],
+        "public_relays": 2
+      },
+      "browser_relay_protocol": "tcp",
+      "image_and_patch_verified": true,
+      "offers": [
+        [
+          "relay",
+          "tcp"
+        ]
+      ],
+      "watchdog_adjusted": true,
+      "first_paint_ms": 8971,
+      "errors": []
+    },
+    {
+      "utc": "2026-12-28T04:39:51.298857+00:00",
+      "mode": "tls",
+      "ok": true,
+      "port": 5349,
+      "ready_ms": 12534,
+      "stats": {
+        "route": "TURN 中继 TLS",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "tls",
+        "rtt_ms": 487.0999999977648,
+        "ice_rtt_ms": 1681,
+        "bytes": 60562,
+        "display": [
+          "RTT 487 ms",
+          "↑ 24.7 KiB/s",
+          "累计 59.1 KiB"
+        ],
+        "public_relays": 2
+      },
+      "browser_relay_protocol": "tls",
+      "image_and_patch_verified": true,
+      "offers": [
+        [
+          "relay",
+          "tls"
+        ]
+      ],
+      "watchdog_adjusted": true,
+      "first_paint_ms": 12111,
+      "errors": [
+        "首帧仍未绘制 已收 32766 B"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:40:13.166643+00:00",
+      "mode": "udp",
+      "ok": true,
+      "port": 3478,
+      "ready_ms": 6769,
+      "stats": {
+        "route": "TURN 中继 UDP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "udp",
+        "rtt_ms": 373.5999999977648,
+        "ice_rtt_ms": 371,
+        "bytes": 59730,
+        "display": [
+          "RTT 373 ms",
+          "↑ 475 B/s",
+          "累计 58.2 KiB"
+        ],
+        "public_relays": 2
+      },
+      "browser_relay_protocol": "udp",
+      "image_and_patch_verified": true,
+      "offers": [
+        [
+          "relay",
+          "udp"
+        ]
+      ],
+      "watchdog_adjusted": true,
+      "first_paint_ms": 6742,
+      "errors": []
+    }
+  ],
+  "automatic": [
+    {
+      "utc": "2026-12-28T04:28:15.296390+00:00",
+      "target": "generated pixels only",
+      "turn": "public",
+      "trigger": "direct channel closed",
+      "direct": {
+        "route": "直连 UDP",
+        "candidates": [
+          "host",
+          "host"
+        ],
+        "relay_protocol": null,
+        "rtt_ms": 2.199999999254942,
+        "ice_rtt_ms": 1,
+        "bytes": 56793,
+        "display": [
+          "RTT 3 ms",
+          "↑ 55.2 KiB/s",
+          "累计 55.3 KiB"
+        ],
+        "public_relays": 0
+      },
+      "recovery_ms": 6331,
+      "relay": {
+        "route": "TURN 中继 UDP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "udp",
+        "rtt_ms": 362.19999999925494,
+        "ice_rtt_ms": 363,
+        "bytes": 59954,
+        "display": [
+          "RTT 363 ms",
+          "↑ 31.1 KiB/s",
+          "累计 58.4 KiB"
+        ],
+        "public_relays": 2
+      },
+      "preparations": [
+        "udp"
+      ],
+      "offers": [
+        "host",
+        "relay"
+      ],
+      "answers": [
+        {
+          "host": 4,
+          "srflx": 0,
+          "relay": 0
+        },
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 1
+        }
+      ],
+      "verified_canvas": [
+        "direct",
+        "recovered full",
+        "automatic patch"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:28:29.171739+00:00",
+      "target": "generated pixels only",
+      "turn": "public",
+      "trigger": "no direct candidates",
+      "recovery_ms": 13944,
+      "relay": {
+        "route": "TURN 中继 UDP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "udp",
+        "rtt_ms": 377.3999999985099,
+        "ice_rtt_ms": 377,
+        "bytes": 59363,
+        "display": [
+          "RTT 377 ms",
+          "↑ 33.4 KiB/s",
+          "累计 58.0 KiB"
+        ],
+        "public_relays": 2
+      },
+      "preparations": [
+        "udp"
+      ],
+      "offers": [
+        "host",
+        "relay"
+      ],
+      "answers": [
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 0
+        },
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 1
+        }
+      ],
+      "verified_canvas": [
+        "recovered full",
+        "automatic patch"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:35:46.958711+00:00",
+      "target": "generated pixels only",
+      "turn": "public",
+      "trigger": "direct channel closed",
+      "direct": {
+        "route": "直连 UDP",
+        "candidates": [
+          "host",
+          "host"
+        ],
+        "relay_protocol": null,
+        "rtt_ms": 2.599999997764826,
+        "ice_rtt_ms": 0,
+        "bytes": 56911,
+        "display": [
+          "RTT 2 ms",
+          "↑ 54.3 KiB/s",
+          "累计 55.5 KiB"
+        ],
+        "public_relays": 0
+      },
+      "recovery_ms": 6075,
+      "relay": {
+        "route": "TURN 中继 UDP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "udp",
+        "rtt_ms": 318.69999999925494,
+        "ice_rtt_ms": 317,
+        "bytes": 59711,
+        "display": [
+          "RTT 319 ms",
+          "↑ 8.20 KiB/s",
+          "累计 58.3 KiB"
+        ],
+        "public_relays": 2
+      },
+      "preparations": [
+        "udp"
+      ],
+      "offers": [
+        "host",
+        "relay"
+      ],
+      "answers": [
+        {
+          "host": 4,
+          "srflx": 0,
+          "relay": 0
+        },
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 1
+        }
+      ],
+      "verified_canvas": [
+        "direct",
+        "recovered full",
+        "automatic patch"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:36:00.122506+00:00",
+      "target": "generated pixels only",
+      "turn": "public",
+      "trigger": "no direct candidates",
+      "recovery_ms": 13261,
+      "relay": {
+        "route": "TURN 中继 UDP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "udp",
+        "rtt_ms": 685.6999999992549,
+        "ice_rtt_ms": 341,
+        "bytes": 59243,
+        "display": [
+          "RTT 686 ms",
+          "↑ 20.5 KiB/s",
+          "累计 57.9 KiB"
+        ],
+        "public_relays": 2
+      },
+      "preparations": [
+        "udp"
+      ],
+      "offers": [
+        "host",
+        "relay"
+      ],
+      "answers": [
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 0
+        },
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 1
+        }
+      ],
+      "verified_canvas": [
+        "recovered full",
+        "automatic patch"
+      ]
+    },
+    {
+      "utc": "2026-12-28T04:36:46.468365+00:00",
+      "target": "generated pixels only",
+      "turn": "public",
+      "trigger": "no direct candidates",
+      "simulated_udp_failure": true,
+      "recovery_ms": 13990,
+      "relay": {
+        "route": "TURN 中继 TCP",
+        "candidates": [
+          "relay",
+          "relay"
+        ],
+        "relay_protocol": "tcp",
+        "rtt_ms": 351.8999999985099,
+        "ice_rtt_ms": 444,
+        "bytes": 59123,
+        "display": [
+          "RTT 352 ms",
+          "↑ 54.8 KiB/s",
+          "累计 57.7 KiB"
+        ],
+        "public_relays": 2
+      },
+      "preparations": [
+        "udp",
+        "tcp"
+      ],
+      "offers": [
+        "host",
+        "relay"
+      ],
+      "answers": [
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 0
+        },
+        {
+          "host": 0,
+          "srflx": 0,
+          "relay": 1
+        }
+      ],
+      "verified_canvas": [
+        "recovered full",
+        "automatic patch"
+      ]
+    }
+  ],
+  "first_config_probes": {
+    "udp": {
+      "stage": "independent_turn_probe_without_webrtc",
+      "ok": true,
+      "steps": [
+        {
+          "stage": "config",
+          "ok": true,
+          "elapsed_ms": 720
+        },
+        {
+          "stage": "turn_allocate",
+          "ok": true,
+          "public": true,
+          "elapsed_ms": 382
+        },
+        {
+          "stage": "transport_close",
+          "ok": true,
+          "elapsed_ms": 188
+        }
+      ],
+      "protocol": "udp"
+    },
+    "tcp": {
+      "stage": "independent_turn_probe_without_webrtc",
+      "ok": true,
+      "steps": [
+        {
+          "stage": "config",
+          "ok": true,
+          "elapsed_ms": 926
+        },
+        {
+          "stage": "tcp",
+          "ok": true,
+          "public": true,
+          "elapsed_ms": 187
+        },
+        {
+          "stage": "turn_allocate",
+          "ok": true,
+          "public": true,
+          "elapsed_ms": 579
+        },
+        {
+          "stage": "transport_close",
+          "ok": true,
+          "elapsed_ms": 192
+        }
+      ],
+      "protocol": "tcp"
+    },
+    "tls": {
+      "stage": "independent_turn_probe_without_webrtc",
+      "ok": true,
+      "steps": [
+        {
+          "stage": "config",
+          "ok": true,
+          "elapsed_ms": 747
+        },
+        {
+          "stage": "tcp",
+          "ok": true,
+          "public": true,
+          "elapsed_ms": 184
+        },
+        {
+          "stage": "tls",
+          "ok": true,
+          "elapsed_ms": 197
+        },
+        {
+          "stage": "turn_allocate",
+          "ok": true,
+          "public": true,
+          "elapsed_ms": 994
+        },
+        {
+          "stage": "transport_close",
+          "ok": true,
+          "elapsed_ms": 371
+        }
+      ],
+      "protocol": "tls"
+    }
+  },
+  "preliminary": [
+    {
+      "case": "tcp-2",
+      "utc": "2026-12-28T04:28:59.959864+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "ICE / DataChannel 建立超时 ICE checking / PC connecting / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp",
+      "utc": "2026-12-28T04:27:50.070037+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "ICE / DataChannel 建立超时 ICE checking / PC connecting / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp3478-diag",
+      "utc": "2026-12-28T04:29:57.880072+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "ICE / DataChannel 建立超时 ICE checking / PC connecting / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp3478-diag2",
+      "utc": "2026-12-28T04:32:30.733224+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp3478-single",
+      "utc": "2026-12-28T04:33:08.931284+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "ICE / DataChannel 建立超时 ICE checking / PC connecting / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp3478-standard",
+      "utc": "2026-12-28T04:30:54.192502+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp80-compare3",
+      "utc": "2026-12-28T04:34:13.091861+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp80-diag",
+      "utc": "2026-12-28T04:30:20.518150+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp80-diag2",
+      "utc": "2026-12-28T04:32:41.938203+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcp80-single",
+      "utc": "2026-12-28T04:33:33.186938+00:00",
+      "mode": "tcp",
+      "ok": true,
+      "ready_ms": 6753,
+      "relay_protocol": "tcp",
+      "errors": []
+    },
+    {
+      "case": "tcp80-standard",
+      "utc": "2026-12-28T04:31:18.098908+00:00",
+      "mode": "tcp",
+      "ok": true,
+      "ready_ms": 9656,
+      "relay_protocol": "tcp",
+      "errors": []
+    },
+    {
+      "case": "tcpA-single",
+      "utc": "2026-12-28T04:35:53.893745+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tcpB-single",
+      "utc": "2026-12-28T04:36:13.289879+00:00",
+      "mode": "tcp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "PeerConnection disconnected ICE disconnected / PC disconnected / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tls-2",
+      "utc": "2026-12-28T04:29:17.278057+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "case": "tls",
+      "utc": "2026-12-28T04:28:06.606008+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "case": "tls443-diag",
+      "utc": "2026-12-28T04:29:50.442961+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "case": "tls443-diag2",
+      "utc": "2026-12-28T04:32:23.521453+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "case": "tls443-single",
+      "utc": "2026-12-28T04:33:25.907800+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "case": "tls443-standard",
+      "utc": "2026-12-28T04:31:07.526430+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 分配未完成或失败，需独立检查 TURN",
+        "桌面未取得 TURN TLS 候选 ICE new / PC new / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tls5349-compare3",
+      "utc": "2026-12-28T04:34:01.324541+00:00",
+      "mode": "tls",
+      "ok": true,
+      "ready_ms": 9135,
+      "relay_protocol": "tls",
+      "errors": []
+    },
+    {
+      "case": "tls5349-diag",
+      "utc": "2026-12-28T04:30:13.343195+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "case": "tls5349-single",
+      "utc": "2026-12-28T04:33:42.077581+00:00",
+      "mode": "tls",
+      "ok": true,
+      "ready_ms": 7301,
+      "relay_protocol": "tls",
+      "errors": []
+    },
+    {
+      "case": "tls5349-standard",
+      "utc": "2026-12-28T04:31:30.574084+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 分配未完成或失败，需独立检查 TURN",
+        "桌面未取得 TURN TLS 候选 ICE new / PC new / 通道 connecting / 0 B"
+      ]
+    },
+    {
+      "case": "tlsA-single",
+      "utc": "2026-12-28T04:36:05.778491+00:00",
+      "mode": "tls",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "桌面未取得中继候选 TLS",
+        "桌面未取得 TURN TLS 候选 0 B"
+      ]
+    },
+    {
+      "case": "tlsB-single",
+      "utc": "2026-12-28T04:36:26.193202+00:00",
+      "mode": "tls",
+      "ok": true,
+      "ready_ms": 8060,
+      "relay_protocol": "tls",
+      "errors": []
+    },
+    {
+      "case": "udp-2",
+      "utc": "2026-12-28T04:28:49.162746+00:00",
+      "mode": "udp",
+      "ok": true,
+      "ready_ms": 6394,
+      "relay_protocol": "udp",
+      "errors": []
+    },
+    {
+      "case": "udp",
+      "utc": "2026-12-28T04:27:44.026498+00:00",
+      "mode": "udp",
+      "ok": false,
+      "ready_ms": null,
+      "relay_protocol": null,
+      "errors": [
+        "Cloudflare TURN 凭据签发失败 0 B"
+      ]
+    }
+  ]
+}
