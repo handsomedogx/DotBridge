@@ -172,3 +172,14 @@ def test_stale_sample_never_enters_encoder_or_transport():
     d = Delivery(s)
     d.observe([(0, 0, Image.new("RGB", (100, 100)))], None, True, True, s.sampled)
     assert asyncio.run(d._step(None)) > 0 and d.pending and not d.flight
+
+
+def test_resolution_upgrade_waits_for_input_burst_to_end():
+    d = Delivery(None)
+    d.hot_until = 50
+    for i in range(50):
+        d._adapt(3, 80, 1000, i)
+    assert d.level == 3 and d.headroom == 0
+    for i in range(50, 60):
+        d._adapt(3, 80, 1000, i)
+    assert d.level == 2

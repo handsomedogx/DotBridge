@@ -201,6 +201,18 @@ class Delivery:
             interval = max(interval, 0.25)
         return interval, busy
 
+    def _adapt(self, tier, cost, limit, now):
+        # Avoid probing for a higher resolution in the middle of a series
+        # of inputs. A necessary downscale still invalidates the mapping.
+        self.level = tier
+        if now < self.hot_until or cost >= limit * 0.37:
+            self.headroom = 0
+            return
+        self.headroom += 1
+        if self.level and self.headroom >= 10:
+            self.level -= 1
+            self.headroom = 0
+
     async def run(self):
         s = self.stream
         pool = ThreadPoolExecutor(1, "screen-encode")
@@ -389,15 +401,13 @@ class Delivery:
                 cost,
                 sending=now,
             )
-            if continuous:
+            if continuous and regions and (codec != "png" or encoded.tier):
                 # Keep a working NVENC configuration across frames. Trying
                 # higher qualities on every poll would recreate the GPU
                 # session repeatedly. Probe upward only with stable headroom.
-                self.level = encoded.tier
-                self.headroom = self.headroom + 1 if cost < limit * 0.37 else 0
-                if self.level and self.headroom >= 10:
-                    self.level -= 1
-                    self.headroom = 0
+                # A cancelled-out delta or a native text overlay carries
+                # no evidence that a higher resolution can be sustained.
+                self._adapt(encoded.tier, cost, limit, now)
             if not base:
                 s.trace.add("首帧已编码", f"{len(data)} B · {codec}", once=True)
         async with asyncio.timeout(3):

@@ -180,7 +180,8 @@ def dashboard(page, origin, password, case, report):
         window.paints=[];
         const draw = live.onFrame;
         live.onFrame = meta => {
-          paints.push({at:performance.now(),bytes:meta.image_bytes,full:meta.base_frame_id===null});
+          paints.push({at:performance.now(),bytes:meta.image_bytes,full:meta.base_frame_id===null,
+            encoding:meta.encoding,session:meta.session_id});
           draw(meta);
         };
         $('acquire').addEventListener('click',()=>window.began=performance.now(),{once:true,capture:true});
@@ -224,6 +225,7 @@ def static_and_patch(page, desktop, report, still):
 
 def faults(page, desktop, report):
     report["stage"] = "pause"
+    prior = page.evaluate("paints.length")
     desktop.resume.clear()
     try:
         began = time.monotonic()
@@ -241,7 +243,12 @@ def faults(page, desktop, report):
     finally:
         desktop.resume.set()
     report["stage"] = "capture recovery"
-    wait(lambda: page.evaluate("valid() && frame.base_frame_id===null"), 15)
+    wait(
+        lambda: page.evaluate(
+            "n=>valid() && frame.lossless && paints.slice(n).some(p=>p.full)", prior
+        ),
+        20,
+    )
     verify_pixels(page, desktop)
     report["stage"] = "command"
     old = page.evaluate("frame.frame_id")
@@ -264,7 +271,7 @@ def faults(page, desktop, report):
     wait(
         lambda: page.evaluate(
             """id=>valid() && frame.session_id!==id &&
-                frame.base_frame_id===null""",
+                frame.lossless && paints.find(p=>p.session===frame.session_id)?.full""",
             session,
         ),
         25,
@@ -281,12 +288,14 @@ def run(page, origin, password, desktop, report, still, quick):
     counts = report["requests"] = Counter()
     instrument(page, case, counts)
     dashboard(page, origin, password, case, report)
-    wait(lambda: page.evaluate("valid() && !!live.link?.route"), 30)
+    wait(lambda: page.evaluate("valid() && frame.lossless && !!live.link?.route"), 30)
     verify_pixels(page, desktop)
     report.update(
         page.evaluate("""() => ({
       route:live.link.route,first_ms:Math.round(paints[0].at-began),
-      first_png_bytes:paints[0].bytes, size:[frame.width,frame.height]
+      first_image_bytes:paints[0].bytes, first_encoding:paints[0].encoding,
+      lossless_ms:Math.round(paints.at(-1).at-began),
+      through_lossless_bytes:paints.reduce((s,f)=>s+f.bytes,0),size:[frame.width,frame.height]
     })""")
     )
     assert page.evaluate("paints[0].full") and report["size"] == [1920, 1080]
@@ -299,7 +308,8 @@ def run(page, origin, password, desktop, report, still, quick):
         assert page.evaluate("window.deniedWS===true")
     if case == "https":
         assert counts["ws"] == 0
-    assert report["first_png_bytes"] > 300_000
+    assert 0 < report["first_image_bytes"] <= 162500
+    assert report["through_lossless_bytes"] > 300_000
     assert counts["binary_ws"] > 1 if websocket else counts["binary_poll"] > 0
     assert counts["connects"] > 0 and counts["last_connect_status"] == 200
     static_and_patch(page, desktop, report, still)

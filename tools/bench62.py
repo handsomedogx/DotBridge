@@ -151,7 +151,12 @@ MONITOR = """() => {
 def instrumented(pw, desktop, factory, row):
     from tools import target_lab
 
-    script = f"() => {{ ({target_lab.INSTRUMENT})(); ({MONITOR})(); }}"
+    restrict = (
+        "Object.defineProperty(window,'VideoDecoder',{value:undefined});"
+        if row.get("no_webcodecs")
+        else ""
+    )
+    script = f"() => {{ {restrict} ({target_lab.INSTRUMENT})(); ({MONITOR})(); }}"
     with (
         patch.object(target_lab, "INSTRUMENT", script),
         target_lab.bench(pw, desktop, factory, row) as page,
@@ -238,9 +243,11 @@ def aggregate(result, stamps, offset):
     result["budget_2mbps_excess_bytes"] = max(
         0, round(result["wire_bytes"] - seconds * 250000)
     )
-    result["budget_2mbps_excess_including_startup_bytes"] = max(
-        0, round(result["total_bytes_since_open"] - seconds * 250000)
-    )
+    elapsed = result.get("elapsed_since_open_ms")
+    if elapsed:
+        result["budget_2mbps_excess_including_startup_bytes"] = max(
+            0, round(result["total_bytes_since_open"] - elapsed * 250)
+        )
     return result
 
 
@@ -273,7 +280,7 @@ def measurement(args, case, pw):
         def factory(device):
             return Capture(desktop, device)
 
-    row = {"stage": case}
+    row = {"stage": case, "no_webcodecs": args.no_webcodecs}
     with (
         surface(case if args.real else "wallpaper"),
         capture_times(args.version) as stamps,
@@ -318,6 +325,11 @@ def main():
         "--seconds", type=int, default=60, choices=range(2, 121), metavar="2..120"
     )
     parser.add_argument("--real", action="store_true")
+    parser.add_argument(
+        "--no-webcodecs",
+        action="store_true",
+        help="Test the WebP fallback for browsers without a VideoDecoder",
+    )
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if not args.real:

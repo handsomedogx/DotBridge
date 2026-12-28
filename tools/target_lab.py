@@ -321,6 +321,7 @@ class LabTarget(Target):
             self.permit({"type": "element", "action": action, "element_id": node["id"]})
             return True
 
+        gate.verifies_hit = getattr(final_check, "verifies_hit", False)
         super().element(focus, node, action, value, gate)
 
     def _send(self, *args, **kwargs):
@@ -548,6 +549,10 @@ def cover(desktop, point):
 
 
 def safety(page, desktop, rows, test, ready):
+    # Establish the adaptive working scale before injecting a target fault.
+    # A valid rejection on the initial scale change is not evidence that
+    # the moved target itself was detected.
+    page.wait_for_timeout(2300)
     button = node(tree(page), "Record")
     point = click(button)
     bounds = box(button["bounds"])
