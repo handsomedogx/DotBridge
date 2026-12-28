@@ -20,7 +20,7 @@ uv pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m app.main
 ```
 
-打开 [本机工作台](http://127.0.0.1:18765/)。独立口令保存在本工作区 `.env` 的 `DOTBRIDGE_PASSWORD`。初始化不会覆盖已有文件，环境变量优先。不要把口令、令牌放入命令、聊天、Git 或要共享的桌面。服务只监听回环，默认 18765，使用一个进程和一个工作器。在终端按 Ctrl+C 或运行本目录的 `.\Stop-DotBridge.ps1` 退出。自定义端口时给脚本传入 `-Port`。
+当前测试实例按本机 `.env` 选择 [8765 工作台](http://127.0.0.1:8765/)，使用 `DOTBRIDGE_PASSWORD` 登录和 `--named-tunnel` 启动固定入口。此端口与 V4 互斥，切换版本前先停止当前实例。新建空白环境的模板默认监听 127.0.0.1:18765。初始化不会覆盖已有文件，环境变量优先。不要把口令、令牌放入命令、聊天、Git 或要共享的桌面。服务使用一个进程和一个工作器。在终端按 Ctrl+C 或运行本目录的 `.\Stop-DotBridge.ps1` 退出。脚本读取配置端口，也可用 `-Port` 指定，并核验虚拟环境后才停止。
 
 ## 小豆的操作顺序
 
@@ -55,9 +55,13 @@ uv pip install -r requirements-dev.txt
 
 ## 网络和权限
 
-本机使用回环 HTTP。外网工作台、登录、信令、控件和输入走 V4 的 Cloudflare Tunnel HTTPS 入口。按需使用 `--tunnel` 创建临时入口，或为测试环境单独配置 `DOTBRIDGE_CF_HOSTNAME` 与 `DOTBRIDGE_CF_TUNNEL_TOKEN` 后使用 `--named-tunnel`。勿复用正式服务的路由或凭据。仅需验证公网信令时可运行报告中的合成工具，它不会读取 Windows 桌面。
+本机使用回环 HTTP。外网工作台、登录、信令、控件和输入走 Cloudflare Tunnel HTTPS。按需使用 `--tunnel` 创建临时入口，或配置 `DOTBRIDGE_CF_HOSTNAME` 与 `DOTBRIDGE_CF_TUNNEL_TOKEN` 后使用 `--named-tunnel`。共用固定入口时只启动一个版本。仅需验证公网信令时可运行报告中的合成工具，它不会读取 Windows 桌面。
 
-WebRTC 独立协商，默认无外部 ICE 服务。需要穿越 NAT 时可配置 `DOTBRIDGE_STUN_URL` 和测试专用的 `DOTBRIDGE_TURN_URL`、`DOTBRIDGE_TURN_USER`、`DOTBRIDGE_TURN_CREDENTIAL`。默认 `DOTBRIDGE_ICE_POLICY=all` 允许直连和中继候选，`relay` 强制双方只用 TURN。工作台根据实际选中的候选对显示路线。配置的 TURN 凭据会交给独占控制者的浏览器，建议使用可撤销的短期凭据。
+WebRTC 独立协商。配置 `DOTBRIDGE_STUN_URL` 可发现公网映射地址，TURN 使用 `DOTBRIDGE_TURN_URL`、`DOTBRIDGE_TURN_USER`、`DOTBRIDGE_TURN_CREDENTIAL`。临时凭据可另填 `DOTBRIDGE_TURN_EXPIRES_AT`（Unix 秒）。过期后不再发放旧凭据，新连接仍可直连。更换凭据后需重启该测试进程。TURN 凭据只发给独占控制者的浏览器。
+
+`DOTBRIDGE_ICE_POLICY=all` 时工作台先直连，本机地址只收集 host，远程使用 STUN。如果通道中断，或应答后 6 秒仍未连通，客户端重新协商并要求双方只使用 TURN。显式配置 `relay` 时始终强制中继。工作台按已选 ICE 候选对显示路径和协议，另显示数据通道 RTT、帧率、桌面上行速率和本次连接累计字节。悬停可查看候选类型、ICE RTT、统计口径与中继到期时间。没有选中候选对时不推测路径。
+
+在独立临时工作台中验证回退，可执行 `python -m tools.check_ice`。加 `--public` 使用本工作区的公网 TURN，默认使用回环测试中继。流程会在初次直连后主动断开数据通道，核对自动恢复的全帧和后续补丁。若要模拟首次直连就不可用，可加 `--blocked`，它会从首次信令中移除直连候选。只传输合成画面，不抢占正在运行的工作台租约。
 
 POST 仅接受同源 JSON，正文上限 32 KiB。登录外需要会话 Cookie 及 `X-CSRF-Token`。外网 Cookie 使用 Secure、HttpOnly、SameSite=Strict。登录失败 60 秒内达 8 次会限流。使用者拥有当前 Windows 用户的桌面操作能力，只授权可信的人。锁屏、安全桌面、旋转输出、受保护图像或高权限窗口可能无法捕获或操作。同一浏览器只开一个控制标签页，避免相互替换连接。其他桌面工具也可能改变前台和鼠标位置。
 

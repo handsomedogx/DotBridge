@@ -137,6 +137,7 @@ def routes(bridge: Bridge):
         return {
             "iceServers": bridge.config.ice_servers(),
             "iceTransportPolicy": bridge.config.ice_policy,
+            "turnExpiresAt": bridge.config.turn_expires_at or None,
         }
 
     @router.post("/live/offer", dependencies=[Depends(check_access)])
@@ -146,11 +147,15 @@ def routes(bridge: Bridge):
             bridge.require_owner(session)
             if bridge.active:
                 raise HTTPException(409, "in_progress")
+            try:
+                ice_servers, policy = bridge.config.ice_plan(model.route)
+            except ValueError:
+                raise HTTPException(409, "turn_unavailable") from None
             if bridge.live:
                 bridge.live.stop()
             bridge.frame = None
             session.streaming = True
-            stream = bridge.live = LiveStream(bridge, session)
+            stream = bridge.live = LiveStream(bridge, session, ice_servers, policy)
         # Slow ICE gathering never blocks emergency stop.
         try:
             return await stream.negotiate(model.sdp)

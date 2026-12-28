@@ -9,6 +9,7 @@ class LiveScreen {
 
   start() {
     this.stop();
+    this.relayRetryAt = 0;
     this.connect();
   }
 
@@ -24,13 +25,16 @@ class LiveScreen {
 
   lost(link) {
     if (link !== this.link) return;
+    const fallback = link.turnEnabled && !link.relayOnly && Date.now() >= this.relayRetryAt &&
+      (!link.turnExpiresAt || Date.now() < link.turnExpiresAt * 1000);
     this.stop();
     this.onState({state:'offline', healthy:false, route:'—'});
-    this.retry = setTimeout(() => this.start(), 1200);
+    const delay = link.forced && this.relayRetryAt > Date.now() ? this.relayRetryAt - Date.now() : 1200;
+    this.retry = setTimeout(() => this.connect(fallback), fallback ? 100 : delay);
   }
 
-  async connect() {
-    const link = this.link = {opened:performance.now(), bytes:0, frames:0, painted:0,
+  async connect(fallback = false) {
+    const link = this.link = {opened:performance.now(), bytes:0, totalBytes:0, frames:0, painted:0,
       queue:Promise.resolve(), pending:0, last:performance.now(), route:'—',
       probed:0, sampled:0, sample:-1, ready:false};
     this.onState({state:'connecting', route:link.route, healthy:false});
@@ -38,12 +42,30 @@ class LiveScreen {
     try {
       const config = await this.api('live/config', {});
       if (this.link !== link) return;
+      const turns = config.iceServers.filter(server => /^turns?:/.test(server.urls));
+      link.turnExpiresAt = config.turnExpiresAt;
+      link.turnEnabled = turns.length > 0;
+      link.forced = config.iceTransportPolicy === 'relay';
+      link.relayOnly = link.forced || (fallback && link.turnEnabled);
+      if (link.relayOnly && !link.turnEnabled) return this.lost(link);
+      // A loopback workbench can skip public address discovery entirely.
+      // Remote direct attempts gather STUN candidates. Only allocate TURN on failure.
+      const route = link.relayOnly ? 'relay' : location.hostname === '127.0.0.1' ? 'host' : 'direct';
+      const stun = config.iceServers.filter(server => server.urls.startsWith('stun:'));
       const pc = link.pc = new RTCPeerConnection({
-        iceServers:config.iceServers, iceTransportPolicy:config.iceTransportPolicy
+        iceServers:link.relayOnly ? turns : route === 'host' ? [] : stun,
+        iceTransportPolicy:link.relayOnly ? 'relay' : 'all'
       });
       const channel = link.channel = pc.createDataChannel('desktop-v6', {ordered:true});
+      pc.onicecandidateerror = e => {
+        // Avoid hammering a test relay after allocation quota or capacity errors.
+        if (link === this.link && [486,508].includes(e.errorCode)) this.relayRetryAt = Date.now() + 60000;
+      };
       channel.binaryType = 'arraybuffer';
-      channel.onopen = () => this.tick(link);
+      channel.onopen = () => {
+        this.route(link);
+        this.tick(link);
+      };
       channel.onmessage = e => this.receive(link, new Uint8Array(e.data));
       channel.onclose = channel.onerror = () => this.lost(link);
       pc.onconnectionstatechange = () => {
@@ -56,10 +78,19 @@ class LiveScreen {
       await pc.setLocalDescription(await pc.createOffer());
       await gather;
       if (this.link !== link) return;
-      const reply = await this.api('live/offer', {sdp:pc.localDescription.sdp});
+      if (link.relayOnly && !pc.localDescription.sdp.includes(' typ relay ')) {
+        this.relayRetryAt = Date.now() + 60000;
+        return this.lost(link);
+      }
+      const reply = await this.api('live/offer', {sdp:pc.localDescription.sdp, route});
       if (this.link !== link) return;
+      if (link.relayOnly && !reply.sdp.includes(' typ relay ')) {
+        this.relayRetryAt = Date.now() + 60000;
+        return this.lost(link);
+      }
       link.id = reply.session_id;
       await pc.setRemoteDescription({type:'answer', sdp:reply.sdp});
+      link.answered = performance.now();
     } catch {
       this.lost(link);
     }
@@ -68,12 +99,20 @@ class LiveScreen {
   async route(link) {
     try {
       const stats = await link.pc.getStats();
+      if (this.link !== link) return;
       const transport = [...stats.values()].find(item => item.selectedCandidatePairId);
-      const pair = stats.get(transport?.selectedCandidatePairId);
-      if (!pair) return;
-      link.candidates = [pair.localCandidateId, pair.remoteCandidateId].map(id => stats.get(id)?.candidateType);
-      link.route = link.candidates.includes('relay') ? 'TURN' : '直连';
-    } catch { /* Stats are optional, keep the route unknown. */ }
+      const pair = stats.get(transport?.selectedCandidatePairId) ||
+        [...stats.values()].find(item => item.type === 'candidate-pair' && item.selected && item.state === 'succeeded');
+      const local = stats.get(pair?.localCandidateId), remote = stats.get(pair?.remoteCandidateId);
+      link.candidates = [local?.candidateType, remote?.candidateType];
+      link.route = !link.candidates.every(Boolean) ? '—' :
+        link.candidates.includes('relay') ? 'TURN' : '直连';
+      link.protocol = local?.protocol;
+      link.relayProtocol = local?.relayProtocol;
+      link.iceRtt = Number.isFinite(pair?.currentRoundTripTime) ? pair.currentRoundTripTime * 1000 : null;
+    } catch {
+      Object.assign(link, {route:'—', candidates:null, protocol:null, relayProtocol:null, iceRtt:null});
+    }
   }
 
   healthy(link) {
@@ -99,7 +138,8 @@ class LiveScreen {
       if (now - (link.probed || link.firstPing) > 4500) return this.lost(link);
       // Probes can still succeed while the browser's decoder has stopped.
       if (link.behindSince && now - link.behindSince > 4500) return this.lost(link);
-    } else if (now - link.opened > 22000) return this.lost(link);
+    } else if ((link.answered && now - link.answered > (link.relayOnly ? 10000 : 6000)) ||
+               now - link.opened > 26000) return this.lost(link);
     const elapsed = (now - link.last) / 1000;
     if (elapsed >= 1) {
       link.fps = link.frames / elapsed;
@@ -111,8 +151,10 @@ class LiveScreen {
     const healthy = Boolean(this.healthy(link));
     const state = healthy ? (now - link.painted > 1100 && !link.behindSince ? 'static' : 'live') :
       link.frame || (link.firstPing && now - link.firstPing > 2000) ? 'stale' : 'connecting';
-    const {fps, bps, rtt, route} = link;
-    this.onState({state, healthy, fps, bps, rtt, route, frame_id:link.frame?.frame_id});
+    const {fps,bps,rtt,route,totalBytes,candidates,protocol,relayProtocol,iceRtt,turnExpiresAt} = link;
+    const turnEnabled = link.turnEnabled && (!turnExpiresAt || Date.now() < turnExpiresAt * 1000);
+    this.onState({state, healthy, fps, bps, rtt, route, frame_id:link.frame?.frame_id,
+      totalBytes, candidates, protocol, relayProtocol, iceRtt, turnEnabled, turnExpiresAt});
   }
 
   reset(link) {
@@ -126,6 +168,7 @@ class LiveScreen {
   receive(link, chunk) {
     if (this.link !== link) return;
     link.bytes += chunk.length;
+    link.totalBytes += chunk.length;
     try {
       if (chunk[0] === 0) {
         const status = JSON.parse(new TextDecoder().decode(chunk.subarray(1)));

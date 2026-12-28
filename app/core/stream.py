@@ -105,14 +105,14 @@ class CaptureWorker:
 
 
 class LiveStream:
-    def __init__(self, bridge, owner):
+    def __init__(self, bridge, owner, ice_servers, policy):
         self.bridge, self.owner = bridge, owner
         self.loop = asyncio.get_running_loop()
         self.id = secrets.token_urlsafe(16)
         self.pc = RTCPeerConnection(
             RTCConfiguration(
-                iceServers=[RTCIceServer(**s) for s in bridge.config.ice_servers()],
-                iceTransportPolicy=RTCIceTransportPolicy(bridge.config.ice_policy),
+                iceServers=[RTCIceServer(**s) for s in ice_servers],
+                iceTransportPolicy=RTCIceTransportPolicy(policy),
             )
         )
         self.channel = None

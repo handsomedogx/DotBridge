@@ -16,6 +16,7 @@ class Login(Body):
 
 class Offer(Body):
     sdp: str = Field(min_length=1, max_length=30000, repr=False)
+    route: Literal["auto", "host", "direct", "relay"] = "auto"
 
 
 class TreeRequest(Body):

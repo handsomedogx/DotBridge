@@ -1,5 +1,6 @@
 import os
 import secrets
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,13 +33,16 @@ class Settings:
     turn_url: str = ""
     turn_user: str = field(default="", repr=False)
     turn_credential: str = field(default="", repr=False)
+    turn_expires_at: int = 0
     ice_policy: str = "all"
 
     def ice_servers(self):
         servers = []
         if self.stun_url:
             servers.append({"urls": self.stun_url})
-        if self.turn_url:
+        if self.turn_url and (
+            not self.turn_expires_at or time.time() < self.turn_expires_at
+        ):
             servers.append(
                 {
                     "urls": self.turn_url,
@@ -48,7 +52,25 @@ class Settings:
             )
         return servers
 
+    def ice_plan(self, route="auto"):
+        # A relay-only installation must never disclose a host candidate.
+        if self.ice_policy == "relay":
+            route = "relay"
+        servers = self.ice_servers()
+        if route == "host":
+            return [], "all"
+        if route == "direct":
+            return [s for s in servers if s["urls"].startswith("stun:")], "all"
+        if route == "relay":
+            turns = [s for s in servers if s["urls"].startswith(("turn:", "turns:"))]
+            if not turns:
+                raise ValueError("turn_unavailable")
+            return turns, "relay"
+        return servers, "all"
+
     def __post_init__(self):
+        if self.turn_expires_at < 0:
+            raise ValueError("Invalid TURN expiry")
         if self.ice_policy not in ("all", "relay") or (
             self.ice_policy == "relay" and not self.turn_url
         ):
@@ -89,5 +111,6 @@ class Settings:
             turn_url=values.get("DOTBRIDGE_TURN_URL") or "",
             turn_user=values.get("DOTBRIDGE_TURN_USER") or "",
             turn_credential=values.get("DOTBRIDGE_TURN_CREDENTIAL") or "",
+            turn_expires_at=int(values.get("DOTBRIDGE_TURN_EXPIRES_AT") or 0),
             ice_policy=values.get("DOTBRIDGE_ICE_POLICY") or "all",
         )

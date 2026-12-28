@@ -146,3 +146,43 @@ def test_reopened_capture_refuses_partial_baseline():
 def test_invalid_ice_fails_closed(params):
     with pytest.raises(ValueError):
         Settings(password=PASSWORD, **params)
+
+
+def test_direct_first_and_expiring_turn(monkeypatch):
+    settings = Settings(
+        password=PASSWORD,
+        stun_url="stun:stun.example.test:3478",
+        turn_url="turn:relay.example.test:3478?transport=udp",
+        turn_user="evaluation",
+        turn_credential="temporary",
+        turn_expires_at=900,
+    )
+    monkeypatch.setattr("app.core.config.time.time", lambda: 899)
+    direct = [{"urls": settings.stun_url}]
+    assert settings.ice_plan("host") == ([], "all")
+    assert settings.ice_plan("direct") == (direct, "all")
+    servers, policy = settings.ice_plan("relay")
+    assert (
+        policy == "relay"
+        and len(servers) == 1
+        and servers[0]["urls"] == settings.turn_url
+    )
+    assert settings.ice_plan("auto") == (direct + servers, "all")
+    monkeypatch.setattr("app.core.config.time.time", lambda: 900)
+    assert settings.ice_servers() == direct
+    with pytest.raises(ValueError, match="turn_unavailable"):
+        settings.ice_plan("relay")
+
+
+def test_forced_relay_cannot_be_downgraded():
+    settings = Settings(
+        password=PASSWORD,
+        ice_policy="relay",
+        stun_url="stun:stun.example.test:3478",
+        turn_url="turn:relay.example.test:3478",
+        turn_user="test",
+        turn_credential="temporary",
+    )
+    for mode in ("auto", "direct", "host", "relay"):
+        servers, policy = settings.ice_plan(mode)
+        assert policy == "relay" and [s["urls"] for s in servers] == [settings.turn_url]
