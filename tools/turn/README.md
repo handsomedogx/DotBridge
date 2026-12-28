@@ -1,22 +1,45 @@
-# 回环 TURN 验证
+# 本机 TURN 测试
 
-本工具仅供独立测试。需要 Go 1.24 或更高版本、系统 Microsoft Edge 和项目开发依赖。在工作区根目录执行：
+需要 Go 1.24 或更高版本、系统 Microsoft Edge 和项目开发依赖。在 V6 根目录运行。夹具每次构建临时服务，只监听 127.0.0.1 的随机端口。转发套接字同样绑定回环，只接受同一回环地址作为对端。测试凭据每次随机生成，经管道传入。退出上下文或父进程关闭管道后，服务随即退出。
+
+## UDP 与 TCP 的 WebRTC 测试
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.turn.smoke
+@'
+import asyncio
+from tools.turn import local_turn
+from tools.turn.smoke import run
+
+with local_turn("tcp") as params:
+    asyncio.run(asyncio.wait_for(run(*params), 20))
+'@ | .\.venv\Scripts\python.exe -
 ```
 
-测试程序使用临时 Edge 配置和 aiortc，双端均设置 relay 策略。它在 DataChannel 上往返一条二进制消息，从 Edge 的 getStats 读取**实际选用**的候选对，检查两个端点均为 relay。
+第一条命令使用默认 UDP，第二组使用 TCP。两种方式都在临时 Edge 配置与 aiortc 间建立仅允许中继的 DataChannel，往返一条二进制消息，再从 Edge 的 getStats 读取实际选用的候选对，检查两端均为 relay。TCP 指客户端到 TURN 服务的连接，分配给对端的中继地址仍使用 UDP。
+
+## TLS 证书与分配测试
+
+```powershell
+.\.venv\Scripts\python.exe -c "import asyncio; from tools.turn import verify_tls; asyncio.run(verify_tls())"
+```
+
+服务端在内存中生成有效期约 20 分钟的临时 CA 和回环服务器证书。只有 CA 的公开证书经管道交给本次 Python 客户端。客户端保持主机名和证书链校验，完成 TLS 握手、一次 TURN 分配和主动关闭。此项只验证客户端到中继的连接与分配，不运行浏览器 WebRTC，也不修改系统或浏览器的信任库。
+
+## 在其他回环测试中复用
 
 ```python
+import ssl
 from tools.turn import local_turn
 
 with local_turn() as (url, username, credential):
-    # 把这三个值传入测试服务与浏览器的 ICE 配置。
-    # 在此作用域内运行测试，计时从编译完成后开始。
+    # 使用本次 UDP 测试凭据。改为 local_turn("tcp") 即测试 TCP。
+    ...
+
+context = ssl.create_default_context()
+with local_turn("tls", client_context=context) as (url, username, credential):
+    # 仅向本次 aioice 客户端传入 ssl=context。
     ...
 ```
 
-服务进程在临时目录构建，仅监听 127.0.0.1 的随机 UDP 端口。分配的中继套接字也绑定该地址，只允许向同一地址转发。凭据每次随机生成，通过进程管道传入。离开上下文时关闭管道，进程随即退出。不要把这组凭据发到外网或写入日志。
-
-该测量覆盖本机真实 TURN 分配和中继。跨网 NAT、互联网延迟、丢包以及远端 TURN 服务的可达性仍须在独立外网设备上实测。
+`local_turn("tls")` 也可单独启动，省略 client_context 时不会为客户端加载临时 CA。不要复用测试凭据或上下文。以上测试均限本机，跨网 NAT、互联网延迟、丢包和公网 TURN 可达性需另测。
