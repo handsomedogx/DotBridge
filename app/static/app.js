@@ -48,8 +48,62 @@ function currentCanvas() {
 const valid = () => !uncertain && currentCanvas();
 const live = new LiveScreen($('screen'), $('pointerCanvas'), {api, onFrame, onState});
 
-function onState({state, fps, bps, rtt, route}) {
+function streamBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  const units = ['B','KiB','MiB','GiB','TiB'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
+  return bytes.toFixed(unit === 0 ? 0 : bytes < 10 ? 2 : 1) + ' ' + units[unit];
+}
+
+function streamDelay(ms) {
+  return Number.isFinite(ms) && ms >= 0 ? (ms < 1 ? '<1' : Math.round(ms)) + ' ms' : '—';
+}
+
+const turnExpiryFormat = new Intl.DateTimeFormat('zh-CN', {dateStyle:'short', timeStyle:'medium', hour12:false});
+function turnStatus(enabled, expiresAt) {
+  if (Number.isFinite(expiresAt) && expiresAt > 0) {
+    const deadline = expiresAt * 1000;
+    return deadline <= Date.now() ? 'TURN 已过期' :
+      'TURN 凭据到期时间（本地） ' + turnExpiryFormat.format(deadline);
+  }
+  return typeof enabled === 'boolean' ? (enabled ? '已配置 TURN' : '未配置 TURN') : '';
+}
+
+function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, protocol,
+                        relayProtocol, iceRtt, turnEnabled, turnExpiresAt}) {
+  const stats = $('streamStats');
+  stats.hidden = state === 'offline';
+  if (stats.hidden) {
+    for (const item of stats.children) item.textContent = '';
+    stats.removeAttribute('title');
+    return;
+  }
+  // Only a selected pair establishes the route. A configured TURN URL alone says nothing about it.
+  const knownPair = candidates?.length === 2 && candidates.every(Boolean);
+  const mode = !knownPair ? '' : route === 'TURN' ? 'TURN 中继' : route === '直连' ? '直连' : '';
+  const transport = route === 'TURN' && relayProtocol ? relayProtocol : protocol;
+  $('streamRoute').textContent = mode ?
+    [mode, transport?.toUpperCase()].filter(Boolean).join(' ') :
+    state === 'connecting' ? '协商中' : '路径未知';
+  $('streamDelay').textContent = 'RTT ' + streamDelay(rtt);
+  $('streamFps').textContent = (Number.isFinite(fps) ? fps.toFixed(1) : '—') + ' fps';
+  $('streamRate').textContent = '↑ ' + streamBytes(bps) + (Number.isFinite(bps) ? '/s' : '');
+  $('streamTotal').textContent = '累计 ' + streamBytes(totalBytes);
+  stats.title = [
+    'ICE 候选（浏览器 / 桌面） ' + (candidates?.map(type => type || '—').join(' / ') || '—'),
+    protocol && 'ICE 传输 ' + protocol.toUpperCase(),
+    mode && route === 'TURN' && relayProtocol && '浏览器至 TURN ' + relayProtocol.toUpperCase(),
+    turnStatus(turnEnabled, turnExpiresAt),
+    'RTT 为画面通道探测往返时间，ICE 往返 ' + streamDelay(iceRtt),
+    '↑ 为桌面上行速率，累计为本次连接收到的字节数',
+    '包含画面、指针和健康探测响应，不含网络封装或 HTTPS 流量'
+  ].filter(Boolean).join('\n');
+}
+
+function onState(metrics) {
   if (!streaming) return;
+  const {state} = metrics;
   const title = {
     connecting:'正在同步', live:'捕获正常', static:'静止 · 已同步',
     stale:'画面过期 · 捕获异常或失步', offline:'连接中断'
@@ -60,10 +114,7 @@ function onState({state, fps, bps, rtt, route}) {
     status.dataset.state = state;
     if (frame?.tree && (state === 'stale' || state === 'offline')) discardTree();
   }
-  const rate = bps >= 1048576 ? (bps / 1048576).toFixed(2) + ' MB' :
-    bps >= 1024 ? (bps / 1024).toFixed(1) + ' KB' : Math.round(bps || 0) + ' B';
-  $('streamStats').textContent = [route, Number(fps || 0).toFixed(1) + ' fps', '↑ ' + rate + '/s',
-    Number.isFinite(rtt) ? Math.round(rtt) + ' ms' : '— ms'].filter(Boolean).join('  ·  ');
+  streamMetrics(metrics);
   render();
 }
 function startScreen() {
@@ -75,8 +126,9 @@ function stopScreen() {
   streaming = false;
   live.stop();
   $('captureState').textContent = '未连接';
-  $('captureState').dataset.state = 'offline';
-  $('streamStats').textContent = $('version').textContent = '';
+  $('captureState').dataset.state = 'idle';
+  streamMetrics({state:'offline'});
+  $('version').textContent = '';
 }
 
 function feedback(text, cls = '') {

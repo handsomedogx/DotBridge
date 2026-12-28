@@ -86,8 +86,14 @@
           <h2><svg><use href="#monitor"/></svg>实时桌面</h2>
           <span id="gestureMode">直接操作</span>
           <div class="spacer"></div>
-          <span id="captureState" role="status" data-state="offline">未连接</span>
-          <span id="streamStats" title="画面更新率 · 画面通道上传速率（含健康状态和指针） · 往返延迟"></span>
+          <span id="captureState" role="status" data-state="idle">未连接</span>
+          <div id="streamStats" role="group" aria-label="WebRTC 画面通道统计" hidden>
+            <span id="streamRoute"></span>
+            <span id="streamDelay"></span>
+            <span id="streamFps"></span>
+            <span id="streamRate"></span>
+            <span id="streamTotal"></span>
+          </div>
           <button id="readTree" class="accent" aria-controls="inspector" aria-expanded="false" disabled><svg><use href="#tree"/></svg>读取控件树</button>
         </div>
         <div id="viewport">

@@ -165,6 +165,60 @@ def test_browser_click_at_two_zoom_levels(page, console):
     assert not errors
 
 
+def test_stream_metrics_route_traffic_and_layout(page, console):
+    origin, _ = console
+    page.goto(origin)
+    page.get_by_label("访问口令").fill(PASSWORD)
+    page.get_by_role("button", name="登录", exact=True).click()
+    page.locator("#console").wait_for()
+    # Cover a configured fallback, a selected relay, an incomplete pair and a
+    # direct route. These are stats fixtures and never call a TURN service.
+    page.evaluate("""() => {
+        window.showMetrics = data => streamMetrics({
+            state:'live', fps:0, totalBytes:1048576, bps:1536, rtt:12.6,
+            iceRtt:11, turnEnabled:true, candidates:['host','srflx'], protocol:'udp',
+            route:'直连', ...data
+        });
+        showMetrics({});
+    }""")
+    stats = page.locator("#streamStats")
+    pw.expect(page.locator("#streamRoute")).to_have_text("直连 UDP")
+    pw.expect(page.locator("#streamDelay")).to_have_text("RTT 13 ms")
+    pw.expect(page.locator("#streamFps")).to_have_text("0.0 fps")
+    pw.expect(page.locator("#streamRate")).to_have_text("↑ 1.50 KiB/s")
+    pw.expect(page.locator("#streamTotal")).to_have_text("累计 1.00 MiB")
+    assert "host / srflx" in stats.get_attribute("title")
+    assert "已配置 TURN" in stats.get_attribute("title")
+    page.evaluate("showMetrics({candidates:['host',null],rtt:null,turnExpiresAt:1})")
+    pw.expect(page.locator("#streamRoute")).to_have_text("路径未知")
+    pw.expect(page.locator("#streamDelay")).to_have_text("RTT —")
+    assert "TURN 已过期" in stats.get_attribute("title")
+    page.evaluate("""() => {
+        showMetrics({route:'TURN', relayProtocol:'tls', candidates:['relay','relay'],
+          turnExpiresAt:Math.floor(Date.now()/1000)+3600,
+          bps:35858971, totalBytes:151234567890, fps:24.1, rtt:1001});
+        $('captureState').textContent='画面过期 · 捕获异常或失步';
+        $('inspector').hidden=false;
+    }""")
+    pw.expect(page.locator("#streamRoute")).to_have_text("TURN 中继 TLS")
+    assert "relay / relay" in stats.get_attribute("title")
+    assert "TURN 凭据到期时间（本地）" in stats.get_attribute("title")
+    for width in (1024, 1180, 1360, 1440, 1920):
+        page.set_viewport_size({"width": width, "height": 800})
+        assert page.evaluate("""() => {
+            const bar = document.querySelector('#preview .toolbar');
+            const outer = bar.getBoundingClientRect();
+            return [...$('streamStats').children, $('readTree')].every(el => {
+                const box = el.getBoundingClientRect();
+                return box.width && box.left >= outer.left && box.right <= outer.right &&
+                    box.top >= outer.top && box.bottom <= outer.bottom;
+            }) && outer.height <= 90;
+        }""")
+    page.evaluate("showMetrics({state:'offline'})")
+    pw.expect(stats).to_be_hidden()
+    assert not stats.get_attribute("title")
+
+
 def test_busy_log_region_and_fullscreen(page, console):
     origin, desktop = console
     page.goto(origin)
