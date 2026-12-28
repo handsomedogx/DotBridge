@@ -1,8 +1,38 @@
 # DotBridge V6.3 · Windows 实时工作台
 
-在 V6.2 的 `4b51029` 上完成稳定性收尾，分支为 `feature/screen-stability-v6.3`。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。UI Automation 按需提供控件树、目标和焦点校验。无需浏览器扩展。
+`main` 默认运行 V6.3（`986e360`）。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。UI Automation 按需提供控件树、目标和焦点校验。无需浏览器扩展。
 
 [V6.3 画面一致性、实机验收与回退](docs/v63/acceptance.md) · [V6.2 历史对照](docs/v62/acceptance.md)
+
+## 本机运行
+
+在已登录、未锁屏的 Windows 桌面上，打开普通用户 PowerShell，进入仓库根目录。已有 V6.3 的 `.venv` 和 `.env` 时，直接运行 `.\Start-DotBridge.ps1`。
+
+首次安装需要 [uv](https://docs.astral.sh/uv/) 和 Python 3.13。以下命令会安装依赖并生成含随机登录口令的本机配置。已有 `.env` 时跳过 `--init`，初始化不会覆盖已有文件。
+
+```powershell
+uv venv --python 3.13
+uv pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m app.main --init
+.\Start-DotBridge.ps1
+```
+
+默认仅监听本机回环地址。打开终端显示的地址，用 `.env` 中的 `DOTBRIDGE_PASSWORD` 登录。新配置默认使用 [127.0.0.1:18765](http://127.0.0.1:18765/)，已有配置沿用 `DOTBRIDGE_PORT`，环境变量优先。固定入口使用 `.\Start-DotBridge.ps1 -NamedTunnel`，临时入口使用 `.\Start-DotBridge.ps1 -Tunnel`。配置方法见[网络和权限](#网络和权限)。
+
+在运行窗口按 Ctrl+C，或在同一安装目录执行 `.\Stop-DotBridge.ps1`。停止脚本会核验端口和虚拟环境。相同端口或固定隧道只能运行一个实例，切换目录或版本前请先释放控制并停止原实例。
+
+只提交不含凭据的配置模板 [`.env.example`](.env.example)。请勿将登录口令、隧道令牌和 TURN 密钥写入命令、文档或 Git。如需留存运行日志、截图或录像，请放在本机的 `.runtime/` 目录。
+
+## 回退到 V4
+
+标签 `v4` 固定在合并前的 `4739c35`。先保存本地修改并停止服务，再执行以下命令。V4 没有启动脚本，可以使用 V6.3 的虚拟环境直接运行。
+
+```powershell
+git switch --detach v4
+.\.venv\Scripts\python.exe -X utf8 -m app.main
+```
+
+按 Ctrl+C 停止 V4 后，执行 `git switch main` 和 `.\Start-DotBridge.ps1` 恢复 V6.3。
 
 ## 同步最新画面
 
@@ -31,26 +61,6 @@
 刷新工作台并登录，点击工具栏 **兼容模式** 再获取控制权。已在控制中时直接点击会重新同步画面。外网优先使用当前域名下的 WSS，WebSocket 不可用时自动改用 HTTPS 二进制差分。如果只允许 HTTPS，可在 **连接诊断 → 画面连接** 中选择 **仅 HTTPS 差分** 并应用。手动选择兼容模式无需 ICE、STUN 或 TURN。
 
 默认自动模式优先尝试 WebRTC。浏览器缺少 WebRTC 或收集到零个 ICE 候选时会转入兼容模式。WebRTC 和可用中继都失败时也可转入兼容模式。手动强制 TURN 仍只测所选协议，便于独立验收。状态栏显示实际的传输路径。兼容模式下，远程画面和控制请求都经过现有 Cloudflare Tunnel，连接本机回环地址时显示 WS 或 HTTP。
-
-可继续使用原目录的 `.env` 和 `.venv`。本机 V6.1 的虚拟环境已具备本次验收所用依赖。其他机器如缺少依赖可执行 `uv pip install -r requirements.txt`。运行中的服务会直接读取工作目录的静态文件，切换分支前应先停止该服务。
-
-## 本机运行
-
-在已登录、未锁屏的 Windows 交互桌面使用普通用户 PowerShell。运行环境为 Python 3.13，测试时使用系统安装的 Edge。首次安装和初始化可执行以下命令。
-
-```powershell
-uv venv --python 3.13
-uv pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m app.main --init
-```
-
-已有 `.venv`、`.env` 时只需启动本机服务。
-
-```powershell
-.\.venv\Scripts\python.exe -m app.main
-```
-
-当前测试实例按本机 `.env` 选择 [8765 工作台](http://127.0.0.1:8765/)，使用 `DOTBRIDGE_PASSWORD` 登录和 `--named-tunnel` 启动固定入口。此端口与 V4 互斥，切换版本前先停止当前实例。新建空白环境的模板默认监听 127.0.0.1:18765。初始化不会覆盖已有文件，环境变量优先。不要把口令、令牌放入命令、聊天、Git 或要共享的桌面。服务使用一个进程和一个工作器。在终端按 Ctrl+C 或运行本目录的 `.\Stop-DotBridge.ps1` 退出。脚本读取配置端口，也可用 `-Port` 指定，并核验虚拟环境后才停止。
 
 ## 小豆的操作顺序
 
@@ -87,7 +97,7 @@ uv pip install -r requirements-dev.txt
 
 ### Cloudflare Realtime TURN
 
-从 [Realtime → TURN Server](https://dash.cloudflare.com/?to=/:account/realtime/turn) 为 V6 创建 TURN Key。将 Key ID（uid）填入 `DOTBRIDGE_CF_TURN_KEY_ID`，将仅在创建时显示的 Secret 填入 `DOTBRIDGE_CF_TURN_KEY_API_TOKEN`。两者只写入当前工作区的 `.env`，不要误用隧道令牌、账户 API Token 或旧的 `DOTBRIDGE_TURN_CREDENTIAL`。保留 `DOTBRIDGE_PORT=8765`、原有隧道设置和 `DOTBRIDGE_ICE_POLICY=all`。配置后重启 V6 才生效。
+从 [Realtime → TURN Server](https://dash.cloudflare.com/?to=/:account/realtime/turn) 为 V6 创建 TURN Key。将 Key ID（uid）填入 `DOTBRIDGE_CF_TURN_KEY_ID`，将仅在创建时显示的 Secret 填入 `DOTBRIDGE_CF_TURN_KEY_API_TOKEN`。两者只写入当前工作区的 `.env`，不要误用隧道令牌、账户 API Token 或旧的 `DOTBRIDGE_TURN_CREDENTIAL`。保留原有端口、隧道设置和 `DOTBRIDGE_ICE_POLICY=all`。配置后重启 V6 才生效。
 
 设置这两个字段后，静态试用中继配置和旧到期时间会被忽略。获得独占控制后，服务器使用[官方短期凭据接口](https://developers.cloudflare.com/realtime/turn/generate-credentials/)签发凭据，缓存到本次控制结束，重新协商时检查剩余时长。签发时长为登录会话上限加 300 秒。浏览器只能取得短期 ICE 用户名及密码。自动模式下签发失败仍能直连，强制中继模式会显示错误。按当前测试网络的实际传图结果，优先从 Cloudflare 返回的地址中选取 UDP 3478、TCP 80、TLS 5349。
 
