@@ -38,15 +38,27 @@ class HitSnapshot:
     # Hits are sampled by Windows, including tool windows and non-activating popups.
     windows: tuple[_Window, ...]
     hits: tuple[tuple[int, int], ...]
+    ambiguous: tuple[tuple[int, int, int, int], ...] = ()
 
-    def at(self, x, y):
+    def mask(self, x, y):
         mask = 0
         for index, window in enumerate(self.windows):
             if _contains(window.rect, x, y):
                 mask |= 1 << index
+        return mask
+
+    def at(self, x, y):
+        mask = self.mask(x, y)
         for key, hit in self.hits:
             if mask == key:
                 return hit
+        nearby = [
+            hwnd
+            for key, px, py, hwnd in self.ambiguous
+            if key == mask and max(abs(x - px), abs(y - py)) <= 96
+        ]
+        if len(nearby) >= 2 and nearby[0] and len(set(nearby)) == 1:
+            return nearby[0]
         return None
 
 
@@ -137,19 +149,81 @@ def _regions(windows):
     return points
 
 
+def _supplement(user, dwm, windows, samples):
+    # Desktop enumeration can omit shell-hosted windows (including visible
+    # XAML flyouts). Discover those HWNDs by physical hit, then reconstruct
+    # the complete parent chain. A missed or ambiguous hit remains denied.
+    if not hasattr(user, "GetSystemMetrics"):
+        return windows
+    result = list(windows)
+    known = {w.hwnd for w in windows}
+    left, top, width, height = (user.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+    step = max(96, (width + 63) // 64, (height + 47) // 48)
+    xs = [*range(left + 8, left + width, step), left + width - 9]
+    ys = [*range(top + 8, top + height, step), top + height - 9]
+
+    def add(hwnd):
+        if not hwnd or hwnd in known:
+            return
+        root = user.GetAncestor(hwnd, _GA_ROOT)
+        if not root or user.IsIconic(root):
+            return
+        cloaked = wt.DWORD()
+        if (
+            not dwm(root, _DWMWA_CLOAKED, ct.byref(cloaked), ct.sizeof(cloaked))
+            and cloaked.value
+        ):
+            return
+        chain = []
+        while hwnd and hwnd not in known:
+            if len(chain) > _MAX_DEPTH or len(result) + len(chain) >= _MAX_WINDOWS:
+                raise OSError("unstable_window_stack")
+            if not user.IsWindowVisible(hwnd):
+                return
+            parent = 0 if hwnd == root else user.GetAncestor(hwnd, _GA_PARENT)
+            window = _identity(user, hwnd, parent)
+            if not window:
+                return
+            chain.append(window)
+            hwnd = parent
+        result.extend(reversed(chain))
+        known.update(w.hwnd for w in chain)
+
+    for y in ys:
+        for x in xs:
+            hwnd = user.WindowFromPhysicalPoint(wt.POINT(x, y))
+            samples.append((x, y, hwnd))
+            add(hwnd)
+    for _, x, y in _regions(result).values():
+        add(user.WindowFromPhysicalPoint(wt.POINT(x, y)))
+    return tuple(result)
+
+
 def observe(user, dwm, previous=None):
-    windows = _walk(user, dwm)
+    samples = []
+    windows = _supplement(user, dwm, _walk(user, dwm), samples)
     if not windows:
         raise OSError("no_visible_window")
     by_handle = {window.hwnd: index for index, window in enumerate(windows)}
-    hits = []
+    hits = {}
     for mask, (_, x, y) in _regions(windows).items():
         hit = user.WindowFromPhysicalPoint(wt.POINT(x, y))
         if hit in by_handle and mask & (1 << by_handle[hit]):
-            hits.append((mask, hit))
-    if not hits:
+            hits[mask] = hit
+            samples.append((x, y, hit))
+    # Transparent or shaped windows can have distinct actual hits even
+    # where the same bounding rectangles overlap. Fail closed on ambiguity.
+    layout = HitSnapshot(windows, ())
+    probes = [(layout.mask(x, y), x, y, hwnd or 0) for x, y, hwnd in samples]
+    mixed = {key for key, _, _, hwnd in probes if key in hits and hits[key] != hwnd}
+    # A distant transparent edge must not disable the entire interior of a
+    # flyout. Mixed masks require two or more agreeing local physical hits.
+    for key in mixed:
+        del hits[key]
+    ambiguous = tuple(probe for probe in probes if probe[0] in mixed)
+    if not hits and not ambiguous:
         raise OSError("no_valid_hit")
-    current = HitSnapshot(windows, tuple(hits))
+    current = HitSnapshot(windows, tuple(hits.items()), ambiguous)
     return previous if current == previous else current
 
 

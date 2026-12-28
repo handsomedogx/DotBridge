@@ -19,8 +19,10 @@ from aiortc import (
 from fastapi import HTTPException
 
 from app.api.models import Element, Key, Point, Text, Window
+from app.core.adaptive import RESYNC_INTERVAL, Budget
 from app.core.config import turn_transport
 from app.core.content import extract_content
+from app.core.delivery import Delivery
 from app.core.ice_trace import IceTrace, relay_families, summary
 from app.core.screen import Frame, _encode, _layout
 from app.core.targets import (
@@ -80,6 +82,14 @@ class CaptureWorker:
             source, self.source = self.source, None
             source.close()
 
+    def _hits(self):
+        if hasattr(self.adapter, "hit_snapshot"):
+            try:
+                return self.adapter.hit_snapshot()
+            except (OSError, ValueError, RuntimeError):
+                pass
+        return None
+
     def poll(self, reset):
         now = time.monotonic()
         if reset or not self.source or now >= self.next_layout:
@@ -92,7 +102,18 @@ class CaptureWorker:
         if initial:
             self.source = self.factory(self.device)
         before = self.adapter.focus()
+        before_hits = self._hits()
         patches, pointer = self.source.poll(40)
+        after_hits = self._hits()
+        # A popup can switch the recipient while DXGI is waiting. Require
+        # agreement at the chosen point only, not across unrelated windows.
+        hits = None
+        if before_hits is not None and after_hits is not None:
+            hits = (
+                (before_hits,)
+                if before_hits == after_hits
+                else (before_hits, after_hits)
+            )
         focus = self.adapter.focus()
         if focus != before:
             focus = None
@@ -124,6 +145,7 @@ class CaptureWorker:
             key,
             getattr(self.source, "damage", None),
             initial,
+            hits,
         )
 
 
@@ -150,9 +172,66 @@ class ScreenStream:
         self.started = time.monotonic()
         self.task = self.loop.create_task(self._watch())
         self.capture_task = None
+        self.delivery = Delivery(self)
+        self.sender_task = None
+        self.reset_after = 0.0
+        self.last_reset = 0.0
+
+    def configure(self, options):
+        self.delivery.budget = Budget(options.profile)
+        self.delivery.codecs = set(options.codecs) | {"png"}
+        self.delivery.adaptive = bool({"profile", "codecs"} & options.model_fields_set)
+
+    def channel_buffered(self):
+        return self.buffered_bytes
+
+    def transmission_cost(self, length):
+        return length + 1
+
+    def prioritize(self):
+        self.delivery.prioritize()
+
+    def request_reset(self, reason):
+        if self.reset:
+            return
+        self.trace.add("重新同步", reason)
+        self.reset = True
+        self.sampled = float("-inf")
+        self.ack = None
+        self.history.clear()
+        self.delivery.reset()
+        self.delivery.resyncs += 1
+        self.reset_after = max(time.monotonic(), self.last_reset + RESYNC_INTERVAL)
+        self.last_reset = self.reset_after
+
+    def publish_repair(self):
+        # A repair changes presentation only, so it gets a new version with
+        # unchanged raw pixel stamps and the same input identities.
+        prior = self.history.latest
+        frame = copy(self.frame)
+        self.sequence += 1
+        frame.id = f"{self.id}.{self.sequence}"
+        self.history.publish(
+            frame,
+            self.sequence,
+            self.bridge.now(),
+            keyboard=prior.keyboard,
+            patches=[],
+            damage=None,
+            reset=False,
+            hits=prior.hits,
+        )
+        self.frame = frame
+
+    def _observation(self, frame_id):
+        item = self.history.lookup(frame_id, self.bridge.now())
+        if item.mapping_id and item.mapping_id != self.delivery.mapping_id:
+            raise TargetRejected("screen_changed")
+        return item
 
     def start_capture(self):
         self.pinged = time.monotonic()
+        self.sender_task = self.loop.create_task(self.delivery.run())
         self.capture_task = self.loop.create_task(self._pump())
 
     def _trace_checks(self):
@@ -181,7 +260,7 @@ class ScreenStream:
         """A painted observation can remain valid across unrelated updates."""
         if not self.healthy() or not frame_id.startswith(self.id + "."):
             raise TargetRejected("stale_frame")
-        item = self.history.lookup(frame_id, self.bridge.now())
+        item = self._observation(frame_id)
         frame = copy(item.frame)
         if not frame.matches(self.bridge.adapter.device()):
             raise TargetRejected("screen_changed")
@@ -194,7 +273,7 @@ class ScreenStream:
         with self.history.lock:
             if not self.healthy():
                 raise TargetRejected("stale_frame")
-            self.history.lookup(frame_id, self.bridge.now())
+            self._observation(frame_id)
             if item.window_id == self.window_id and self.bridge.now() < self.tree_until:
                 frame.tree = self.frame.tree
         return frame
@@ -219,7 +298,7 @@ class ScreenStream:
         region = target_region(source, step, target)
         if not self.healthy():
             raise TargetRejected("stale_frame", region)
-        item = self.history.lookup(source.id, self.bridge.now())
+        item = self._observation(source.id)
         if not source.matches(self.bridge.adapter.device()):
             raise TargetRejected("screen_changed", region)
         verify_identity(self.bridge.adapter, item, step, target)
@@ -227,13 +306,16 @@ class ScreenStream:
         with self.history.lock:
             if not self.healthy():
                 raise TargetRejected("stale_frame", region)
-            item = self.history.lookup(source.id, self.bridge.now())
+            item = self._observation(source.id)
             current = self.history.latest
             if isinstance(step, Window):
                 return
             if isinstance(step, (Key, Text)):
                 if item.focus_id != current.focus_id:
                     raise TargetRejected("focus_changed")
+                return
+            if isinstance(step, Point) and hasattr(self.bridge.adapter, "verify_hit"):
+                self.history.check_pixels(item, step)
                 return
             if item.window_id != current.window_id:
                 raise TargetRejected("window_changed", region)
@@ -266,7 +348,7 @@ class ScreenStream:
         with self.history.lock:
             if not self.healthy() or window != self.window_id:
                 raise TargetRejected("focus_changed")
-            self.history.lookup(frame_id, self.bridge.now())
+            self._observation(frame_id)
             self.frame.tree = tree
             self.tree_until = deadline
         return {
@@ -282,32 +364,28 @@ class ScreenStream:
         if not self.owns() or not isinstance(data, str) or len(data) > 128:
             raise ValueError("invalid_stream_control")
         if data == "reset":
-            self.reset = True
-            self.sampled = float("-inf")
-            self.ack = None
-            self.history.clear()
+            self.request_reset("客户端请求")
         elif data.startswith("ack:"):
-            if self.history.acknowledge(data[4:], self.bridge.now()):
+            if self.delivery.ack(data[4:]):
                 self.ack = self.history.ack
                 self.trace.add("收到画面确认", once=True)
         elif data.startswith("ping:") and data[5:].isascii() and data[5:].isdecimal():
-            self.pinged = time.monotonic()
+            now = self.pinged = time.monotonic()
             self.trace.add("收到通道探测", once=True)
-            return (
-                b"\0"
-                + json.dumps(
-                    {
-                        "pong": data[5:],
-                        "sample": self.polls,
-                        "healthy": self.healthy(),
-                        "session_id": self.id,
-                        "frame_id": self.frame.id if self.frame else None,
-                        "wait_ms": wait_ms,
-                        "ack": self.ack,
-                    },
-                    separators=(",", ":"),
-                ).encode()
-            )
+            status = {
+                "pong": data[5:],
+                "sample": self.polls,
+                "healthy": self.healthy(),
+                "session_id": self.id,
+                "frame_id": self.delivery.sent_id,
+                "wait_ms": wait_ms,
+                "ack": self.ack,
+                "server_ms": round(now * 1000, 2),
+                "metrics": self.delivery.metrics(now),
+            }
+            data = b"\0" + json.dumps(status, separators=(",", ":")).encode()
+            self.delivery.budget.debit(len(data) + 4, now, control=True)
+            return data
         else:
             raise ValueError("invalid_stream_control")
         return None
@@ -348,6 +426,10 @@ class ScreenStream:
         if self.capture_task and self.capture_task is not asyncio.current_task():
             self.capture_task.cancel()
             await asyncio.gather(self.capture_task, return_exceptions=True)
+        if self.sender_task and self.sender_task is not asyncio.current_task():
+            self.sender_task.cancel()
+            await asyncio.gather(self.sender_task, return_exceptions=True)
+        self.delivery.reset()
         self.history.clear()
         await self._close_transport()
 
@@ -356,6 +438,9 @@ class ScreenStream:
         worker = CaptureWorker(self.bridge.adapter, self.bridge.capture_factory)
         try:
             while self.owns():
+                if self.reset and self.reset_after > time.monotonic():
+                    await asyncio.sleep(min(0.15, self.reset_after - time.monotonic()))
+                    continue
                 started = time.monotonic()
                 reset, self.reset = self.reset, False
                 try:
@@ -366,18 +451,23 @@ class ScreenStream:
                     self.trace.add(
                         "桌面捕获异常", "正在重建采集器", error=True, once=True
                     )
-                    self.sampled = float("-inf")
-                    self.reset = True
-                    self.ack = None
-                    self.history.clear()
+                    self.request_reset("采集异常")
                     self.sample_ready.set()
                     await asyncio.sleep(0.4)
                     continue
                 if self.reset or not self.owns():
                     continue
-                device, focus, patches, pointer, full, keyboard, damage, initial = (
-                    sample
-                )
+                (
+                    device,
+                    focus,
+                    patches,
+                    pointer,
+                    full,
+                    keyboard,
+                    damage,
+                    initial,
+                    hits,
+                ) = sample
                 self.trace.add("桌面捕获成功", once=True)
                 self.polls += 1
                 previous = self.frame
@@ -387,15 +477,17 @@ class ScreenStream:
                     or not latest
                     or focus != previous.focus
                     or keyboard != latest.keyboard
+                    or hits != latest.hits
                 )
                 screen = device["screen"]
                 fresh_base = (
                     initial or reset or not previous or not previous.matches(device)
                 )
                 if fresh_base and not full:
-                    self.reset = True
-                    self.history.clear()
+                    self.request_reset("布局变化")
                     continue
+                if fresh_base:
+                    self.delivery.reset()
                 if changed_focus or patches:
                     new = Frame(
                         screen,
@@ -420,6 +512,7 @@ class ScreenStream:
                             patches=patches,
                             damage=damage,
                             reset=fresh_base,
+                            hits=hits,
                         )
                         if self.window_id != version.window_id:
                             self.tree_until = 0
@@ -431,35 +524,12 @@ class ScreenStream:
                 self.poll_started = started
                 self.sampled = time.monotonic()
                 self.sample_ready.set()
-                if patches or changed_focus or pointer:
-                    header = {
-                        "session_id": self.id,
-                        "frame_id": self.frame.id,
-                        "base_frame_id": None if full else previous.id,
-                        "window_id": self.window_id,
-                        "focus_id": self.history.latest.focus_id,
-                        "epoch": self.history.epoch,
-                        "controllable": bool(focus),
-                        "screen": screen,
-                        "encoding": "png",
-                        "regions": [],
-                        "kind": "frame" if (patches or changed_focus) else "pointer",
-                    }
-                    data = await self.loop.run_in_executor(
-                        pool, encode, header, patches, pointer
-                    )
-                    if self.sequence == 1 and full:
-                        self.trace.add("首帧已编码", f"{len(data)} B")
-                    await self._send(data)
-                    if not self.reset and (patches or changed_focus):
-                        self.history.mark_sent(self.frame.id)
-                    if self.sequence == 1 and full and self.owns() and not self.reset:
-                        self.trace.add(
-                            "首帧已提交到通道", f"队列 {self.buffered_bytes} B"
-                        )
-                    interval = 0.12 if len(data) > 256000 else 1 / 30
-                else:
-                    interval = 1 / 30
+                self.delivery.observe(
+                    patches, pointer, bool(patches or changed_focus), full, self.sampled
+                )
+                # DXGI and the safety index continue to advance while a client
+                # decodes, a reliable transport drains or the budget refills.
+                interval = 1 / max(15, self.delivery.budget.fps)
                 await asyncio.sleep(max(0, interval - (time.monotonic() - started)))
         except Exception as exc:  # noqa: BLE001 - fail closed at the capture task boundary
             # Never log SDP, window text, pixels or user input.
@@ -664,13 +734,20 @@ class LiveStream(ScreenStream):
         if reply and self.channel.bufferedAmount < 262144:
             self.channel.send(reply)
 
+    def transmission_cost(self, length):
+        return length + (length + CHUNK - 1) // CHUNK
+
+    def channel_buffered(self):
+        return self.channel.bufferedAmount if self.channel else 0
+
     async def _send(self, data):
+        generation = self.delivery.generation
         for pos in range(0, len(data), CHUNK):
-            while self.channel.bufferedAmount > 196608:
-                if not self.owns():
+            while self.channel.bufferedAmount > 65536:
+                if not self.owns() or generation != self.delivery.generation:
                     return
                 await asyncio.sleep(0.004)
-            if not self.owns() or self.reset:
+            if not self.owns() or self.reset or generation != self.delivery.generation:
                 return
             end = pos + CHUNK
             flags = (1 if not pos else 0) | (2 if end >= len(data) else 0)

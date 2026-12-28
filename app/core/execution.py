@@ -1,6 +1,7 @@
 """One explicit request at a time. Never infer a business outcome from input delivery."""
 
 import asyncio
+from contextlib import nullcontext
 
 from fastapi import HTTPException, Request
 from mss.exception import ScreenShotError
@@ -106,7 +107,12 @@ async def perform(
 
         if source.mode == "live":
             final_check()
-            bridge.dispatch(step, baseline, target, cancelled, final_check=final_check)
+            final_check.verifies_hit = hasattr(adapter, "verify_hit")
+            guard_pointer = getattr(adapter, "guard_pointer", None)
+            with guard_pointer(final_check) if guard_pointer else nullcontext():
+                bridge.dispatch(
+                    step, baseline, target, cancelled, final_check=final_check
+                )
         else:
             bridge.dispatch(step, baseline, target, cancelled)
 
@@ -168,6 +174,8 @@ async def perform(
                 error.detail,
                 regions=getattr(error, "regions", None),
             )
+        if stream:
+            stream.prioritize()
         async with gate:
             completed += 1
             if isinstance(step, Point):

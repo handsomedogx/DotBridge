@@ -30,6 +30,7 @@ from app.api.models import (
     TreeRequest,
 )
 from app.api.origin import bind_origin
+from app.core.adaptive import PROFILES
 from app.core.cloudflare_turn import TurnIssueError, resolve_turn
 from app.core.compat import PollStream, SocketStream
 from app.core.config import turn_transport
@@ -100,6 +101,8 @@ def routes(bridge: Bridge, public_origin=None):
                 current = bridge.frame.id
         return {
             "device": bridge.adapter.device(),
+            "adaptive": True,
+            "profiles": PROFILES,
             "csrf": session.csrf,
             "control": bridge.lease(session),
             "frame_id": current,
@@ -211,6 +214,7 @@ def routes(bridge: Bridge, public_origin=None):
             raise HTTPException(409, "in_progress")
         cls = SocketStream if body.transport == "ws" else PollStream
         stream = install_stream(session, cls(bridge, session))
+        stream.configure(body)
         result = {"session_id": stream.id, "diagnostics": stream.trace.payload()}
         if isinstance(stream, SocketStream):
             result["ticket"] = stream.ticket
@@ -332,6 +336,7 @@ def routes(bridge: Bridge, public_origin=None):
                 stream.reservation = None
             else:
                 stream = replace_stream(session, ice_servers, policy)
+            stream.configure(model)
         # Slow ICE gathering never blocks emergency stop.
         try:
             return await stream.negotiate(model.sdp)

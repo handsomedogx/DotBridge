@@ -18,14 +18,21 @@ class RelayRequest(Body):
     transport: Literal["udp", "tcp", "tls"]
 
 
-class StreamConnect(Body):
+class ScreenOptions(Body):
+    profile: Literal["ai", "balanced", "smooth"] = "ai"
+    codecs: list[Literal["png", "webp", "h264"]] = Field(
+        default_factory=lambda: ["png"], min_length=1, max_length=3
+    )
+
+
+class StreamConnect(ScreenOptions):
     transport: Literal["ws", "http"]
 
 
 class ScreenPoll(Body):
     session_id: str = Field(min_length=1, max_length=64, repr=False)
     ping: int = Field(ge=0, le=9007199254740991)
-    ack: str | None = Field(default=None, min_length=1, max_length=64, repr=False)
+    ack: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     reset: bool = False
 
 
@@ -33,7 +40,7 @@ class RelayCancel(Body):
     reservation: str = Field(min_length=1, max_length=64, repr=False)
 
 
-class Offer(Body):
+class Offer(ScreenOptions):
     sdp: str = Field(min_length=1, max_length=30000, repr=False)
     route: Literal["auto", "host", "direct", "relay"] = "auto"
     transport: Literal["udp", "tcp", "tls"] | None = None

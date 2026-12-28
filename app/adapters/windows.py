@@ -7,6 +7,7 @@ import string
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
+from contextvars import ContextVar
 from ctypes import wintypes as wt
 from typing import NamedTuple
 
@@ -18,6 +19,7 @@ from app.adapters.automation import Automation
 
 _ENUM_PROC = getattr(ct, "WINFUNCTYPE", ct.CFUNCTYPE)(wt.BOOL, wt.HWND, wt.LPARAM)
 _BUTTONS = {"left": (0x02, 0x04), "right": (0x08, 0x10), "middle": (0x20, 0x40)}
+_pointer_check = ContextVar("pointer_check", default=None)
 _WHEELS = {"vertical": 0x0800, "horizontal": 0x1000}
 _WHEEL_DELTA = 120
 _CF_UNICODETEXT = 13
@@ -436,11 +438,33 @@ class WindowsAdapter(Automation):
                 self._user.SendInput(count, (_Input * count)(*releases), size)
         raise OSError("Windows rejected one or more input events")
 
+    @contextmanager
+    def guard_pointer(self, check):
+        token = _pointer_check.set(check)
+        try:
+            yield
+        finally:
+            _pointer_check.reset(token)
+
+    def _aim(self, x, y):
+        self._position(x, y)
+        # Hover may have opened another window. Revalidate before pressing
+        # or scrolling, and ensure the pointer stayed put during that check.
+        if check := _pointer_check.get():
+            check()
+            with self._physical_pixels():
+                actual = wt.POINT()
+                if not self._user.GetPhysicalCursorPos(ct.byref(actual)) or (
+                    actual.x,
+                    actual.y,
+                ) != (x, y):
+                    raise ValueError("invalid_point")
+
     def click(self, x: int, y: int, button: str, count: int) -> None:
         if button not in _BUTTONS or count not in (1, 2):
             raise ValueError("Unsupported click")
         events = [_mouse(flag) for flag in _BUTTONS[button]] * count
-        self._position(x, y)
+        self._aim(x, y)
         self._send(events)
 
     def move(self, x: int, y: int) -> None:
@@ -477,7 +501,7 @@ class WindowsAdapter(Automation):
                 self._validate_point(*point)
         if cancelled and cancelled():
             raise InterruptedError("Drag stopped")
-        self._position(x, y)
+        self._aim(x, y)
         down, up = _BUTTONS[button]
         self._send([_mouse(down)])
         try:
@@ -494,7 +518,7 @@ class WindowsAdapter(Automation):
     def scroll(self, x: int, y: int, steps: int, axis: str = "vertical") -> None:
         if type(steps) is not int or not 1 <= abs(steps) <= 20 or axis not in _WHEELS:
             raise ValueError("Invalid wheel count or axis")
-        self._position(x, y)
+        self._aim(x, y)
         self._send([_mouse(_WHEELS[axis], steps * _WHEEL_DELTA)])
 
     def key(self, keys: list[str]) -> None:

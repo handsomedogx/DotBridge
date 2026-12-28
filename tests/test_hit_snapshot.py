@@ -260,3 +260,54 @@ def test_no_windows_missing_snapshot_or_cycle_fails_closed(machine):
     user.children[25].append(20)
     with pytest.raises(OSError, match="unstable_window_stack"):
         adapter.hit_snapshot()
+
+
+def test_physically_hit_popup_omitted_by_z_order_walk(machine):
+    adapter, user = machine
+    # Simulate the shell omitting a visible, independently hosted popup
+    # from ordinary enumeration while WindowFromPhysicalPoint still hits it.
+    user.GetSystemMetrics = lambda i: {76: 0, 77: 0, 78: 260, 79: 200}[i]
+    user.rects[50] = (20, 15, 240, 180)
+    user.rects[51] = (40, 35, 196, 160)
+    user.children[50] = [51]
+    original = user.WindowFromPhysicalPoint
+    user.WindowFromPhysicalPoint = lambda p: (
+        51 if 40 <= p.x < 196 and 35 <= p.y < 160 else original(p)
+    )
+    observed = adapter.hit_snapshot()
+    assert observed.at(109, 101) == 51
+    assert adapter.verify_hit(observed, 109, 101)
+    user.WindowFromPhysicalPoint = original
+    with pytest.raises(ValueError, match="target_occluded"):
+        adapter.verify_hit(observed, 109, 101)
+
+
+def test_inconsistent_physical_hits_deny_only_the_ambiguous_region(machine):
+    adapter, user = machine
+    user.GetSystemMetrics = lambda i: {76: 0, 77: 0, 78: 260, 79: 200}[i]
+    original = user.WindowFromPhysicalPoint
+    user.WindowFromPhysicalPoint = lambda p: (
+        11 if (p.x, p.y) == (104, 104) else original(p)
+    )
+    observed = adapter.hit_snapshot()
+    assert observed.at(106, 104) is None
+    assert adapter.verify_hit(observed, 96, 83)
+
+
+@pytest.mark.parametrize("action", ["click", "scroll", "drag"])
+def test_popup_appearing_on_hover_prevents_button_or_wheel(machine, action):
+    adapter, user = machine
+    before = adapter.hit_snapshot()
+    adapter._position = Mock(side_effect=lambda x, y: setattr(user, "force_hit", 11))
+    adapter._send = Mock()
+    with (
+        adapter.guard_pointer(lambda: adapter.verify_hit(before, 96, 83)),
+        pytest.raises(ValueError, match="target_occluded"),
+    ):
+        if action == "click":
+            adapter.click(96, 83, "left", 1)
+        elif action == "drag":
+            adapter.drag(96, 83, 100, 80, 100, "left")
+        else:
+            adapter.scroll(96, 83, 1)
+    adapter._send.assert_not_called()

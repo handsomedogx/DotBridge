@@ -54,6 +54,8 @@ class Observation:
     sent: bool = False
     acked: bool = False
     until: float = float("inf")
+    hits: tuple | None = None
+    mapping_id: str | None = None
 
 
 class FrameHistory:
@@ -78,7 +80,9 @@ class FrameHistory:
             self.entries.clear()
             self.epoch = self.ack = self.latest = self.stamps = None
 
-    def publish(self, frame, version, now, *, keyboard, patches, damage, reset):
+    def publish(
+        self, frame, version, now, *, keyboard, patches, damage, reset, hits=None
+    ):
         with self.lock:
             old = self.latest
             if reset or old is None:
@@ -131,6 +135,7 @@ class FrameHistory:
                 old.window_id if same_window else secrets.token_urlsafe(12),
                 old.focus_id if same_focus else secrets.token_urlsafe(12),
                 keyboard,
+                hits=hits,
             )
             self.entries[frame.id] = self.latest = item
             return item
@@ -259,8 +264,36 @@ def verify_identity(adapter, item, step, target):
         # capability and re-open its HWND/PID. The source focus is irrelevant.
         return
     frame = item.frame
-    current = adapter.focus()
     region = target_region(frame, step, target)
+    if isinstance(step, (Point, Element)) and hasattr(adapter, "verify_hit"):
+
+        def verify(x, y, area):
+            error = (
+                "element_occluded" if isinstance(step, Element) else "target_occluded"
+            )
+            if not item.hits:
+                raise TargetRejected(error, area)
+            try:
+                for snapshot in item.hits:
+                    if adapter.verify_hit(snapshot, x, y) is not True:
+                        raise TargetRejected(error, area)
+            except (ValueError, OSError) as exc:
+                raise TargetRejected(
+                    "window_changed" if str(exc) == "window_changed" else error, area
+                ) from None
+
+        if isinstance(step, Point):
+            verify(*target, region)
+            if isinstance(step, Drag):
+                x, y = frame.point(step.to_x, step.to_y)
+                verify(x, y, point_region(frame, x, y, "drag_end"))
+            return
+        verify(
+            region["x"] + region["width"] // 2,
+            region["y"] + region["height"] // 2,
+            region,
+        )
+    current = adapter.focus()
     if not current or not frame.focus:
         raise TargetRejected("focus_changed", region)
     if isinstance(step, (Key, Text)):

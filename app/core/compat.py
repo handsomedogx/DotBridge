@@ -8,13 +8,17 @@ from contextlib import suppress
 
 from fastapi import HTTPException, WebSocketDisconnect
 
+from app.core.adaptive import MAX_AGE
 from app.core.stream import ScreenStream
 
-WS_CHUNK = 65535
+WS_CHUNK = 16383
 POLL_WAIT = 0.4
 
 
 class SocketStream(ScreenStream):
+    def transmission_cost(self, length):
+        return length + (length + WS_CHUNK - 1) // WS_CHUNK
+
     def __init__(self, bridge, owner):
         super().__init__(bridge, owner)
         self.ticket = secrets.token_urlsafe(32)
@@ -48,14 +52,23 @@ class SocketStream(ScreenStream):
 
     async def _send(self, data):
         # A bounded write yields between chunks so health replies can interleave.
-        for pos in range(0, len(data), WS_CHUNK):
-            if not self.owns() or self.reset:
-                return
-            end = pos + WS_CHUNK
-            flags = 4 | int(pos == 0) | (2 if end >= len(data) else 0)
-            await self._write(bytes([flags]) + data[pos:end])
-            if end < len(data):
-                await asyncio.sleep(0)
+        generation = self.delivery.generation
+        try:
+            for pos in range(0, len(data), WS_CHUNK):
+                if (
+                    not self.owns()
+                    or self.reset
+                    or generation != self.delivery.generation
+                ):
+                    return
+                end = pos + WS_CHUNK
+                flags = 4 | int(pos == 0) | (2 if end >= len(data) else 0)
+                self.buffered_bytes = len(data) - pos
+                await self._write(bytes([flags]) + data[pos:end])
+                if end < len(data):
+                    await asyncio.sleep(0)
+        finally:
+            self.buffered_bytes = 0
 
     async def receive(self):
         while self.owns():
@@ -95,10 +108,15 @@ class PollStream(ScreenStream):
     def _is_open(self):
         return self.capture_task is not None
 
+    def transmission_cost(self, length):
+        return length + 5
+
     async def _send(self, data):
         self.delivered.clear()
         self.buffered_bytes = len(data)
-        await self.updates.put(b"\x07" + data)
+        flight = self.delivery.flight
+        captured = flight.reference.captured if flight else self.sampled
+        await self.updates.put((self.delivery.generation, captured, b"\x07" + data))
         await self.delivered.wait()
         self.buffered_bytes = 0
 
@@ -130,10 +148,17 @@ class PollStream(ScreenStream):
                     pass
             if not self.owns():
                 raise HTTPException(409, "stale_frame")
+            if update:
+                generation, captured, update = update
+                if generation != self.delivery.generation:
+                    update = None
+                elif time.monotonic() - captured > MAX_AGE:
+                    self.request_reset("轮询待取画面过期")
+                    update = None
+                self.delivered.set()
             elapsed = round((time.monotonic() - started) * 1000)
             pong = self._control(f"ping:{body.ping}", wait_ms=elapsed)
             if update:
-                self.delivered.set()
                 return record(pong, update)
             return record(pong)
         finally:
