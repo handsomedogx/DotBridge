@@ -245,3 +245,30 @@ def test_stream_receives_patches_and_invalidates_reviewed_positions(page, consol
     desktop.paused.clear()
     page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
     assert not desktop.events and not screenshots
+
+
+def test_connected_but_decoder_stalled(page, console):
+    origin, desktop = console
+    page.goto(origin)
+    page.get_by_label("访问口令").fill(PASSWORD)
+    page.get_by_role("button", name="登录", exact=True).click()
+    page.locator("#acquire").click()
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
+    old = page.evaluate("""() => {
+        const paint = live.paint.bind(live);
+        live.paint = () => {
+          live.paint = paint;
+          return new Promise(() => {});
+        };
+        return live.link.id;
+    }""")
+    desktop.patches.put(([(65, 27, Image.new("RGB", (10, 8), "red"))], None))
+    pw.expect(page.locator("#captureState")).to_have_attribute(
+        "data-state", "stale", timeout=4000
+    )
+    assert page.evaluate("live.link.channel.readyState === 'open' && !valid()")
+    page.locator("#screen").click()
+    assert not desktop.events
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=12000)
+    assert page.evaluate("live.link.id") != old
+    assert not desktop.events

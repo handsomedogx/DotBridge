@@ -80,13 +80,14 @@ class LiveScreen {
     const now = performance.now();
     return link?.ready && !link.reset && link.frame &&
       link.channel.readyState === 'open' && link.pc.connectionState === 'connected' &&
+      (!link.behindSince || now - link.behindSince < 1600) &&
       now - Math.min(link.probed, link.sampled) < 1600;
   }
 
   valid(id) {
     const link = this.link;
     return Boolean(this.healthy(link) && link.frame.frame_id === id && link.frame.controllable &&
-      !link.reset && link.paintedVersion >= (link.announcedVersion || 0));
+      link.paintedVersion >= (link.announcedVersion || 0));
   }
 
   tick(link) {
@@ -96,6 +97,8 @@ class LiveScreen {
       link.channel.send('ping:' + Math.floor(now));
       link.firstPing ??= now;
       if (now - (link.probed || link.firstPing) > 4500) return this.lost(link);
+      // Probes can still succeed while the browser's decoder has stopped.
+      if (link.behindSince && now - link.behindSince > 4500) return this.lost(link);
     } else if (now - link.opened > 22000) return this.lost(link);
     const elapsed = (now - link.last) / 1000;
     if (elapsed >= 1) {
@@ -106,7 +109,7 @@ class LiveScreen {
       if (link.probed) this.route(link);
     }
     const healthy = Boolean(this.healthy(link));
-    const state = healthy ? (now - link.painted > 1100 ? 'static' : 'live') :
+    const state = healthy ? (now - link.painted > 1100 && !link.behindSince ? 'static' : 'live') :
       link.frame || (link.firstPing && now - link.firstPing > 2000) ? 'stale' : 'connecting';
     const {fps, bps, rtt, route} = link;
     this.onState({state, healthy, fps, bps, rtt, route, frame_id:link.frame?.frame_id});
@@ -137,7 +140,7 @@ class LiveScreen {
         link.ready = !!status.healthy;
         if (link.ready && status.frame_id?.startsWith(link.id + '.')) {
           link.announcedVersion = Number(status.frame_id.split('.')[1]);
-          if (link.announcedVersion > link.paintedVersion && !link.reset) {
+          if (link.announcedVersion > (link.paintedVersion || 0) && !link.reset) {
             link.behindSince ??= now;
             if (now - link.behindSince > 1600 && !link.parts && !link.pending) this.reset(link);
           }
