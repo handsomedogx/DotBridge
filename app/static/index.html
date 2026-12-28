@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DotBridge V6.1 · Windows 远程控制台</title>
+  <title>DotBridge V6.2 · Windows 远程控制台</title>
   <link rel="icon" href="/static/mark.svg">
   <link rel="stylesheet" href="/static/style.css">
   <script defer src="/static/transport.js"></script>
@@ -35,7 +35,7 @@
   <header>
     <div class="bar">
       <span class="brand"><img src="/static/mark.svg" width="32" height="32" alt="">DotBridge</span>
-      <span class="subtitle">Windows 工作台 · V6.1</span>
+      <span class="subtitle">Windows 工作台 · V6.2</span>
       <div id="modes" class="segment" role="group" aria-label="操作模式" hidden>
         <button id="aiMode" aria-pressed="true">AI 模式</button>
         <button id="manualMode" aria-pressed="false">人工模式</button>
@@ -74,10 +74,17 @@
     <div class="device">
       <div class="win" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div>
-        <div class="row"><strong id="machine"></strong><span class="online" id="online">在线</span></div>
+        <div class="row"><strong id="machine"></strong><span class="online" id="online">控制在线</span></div>
         <div id="spec"></div>
       </div>
       <div class="spacer"></div>
+      <label id="profilePicker" hidden>画面模式
+        <select id="streamProfile" aria-label="画面模式">
+          <option value="ai" selected>AI 节流 · 2 Mbps</option>
+          <option value="balanced">平衡 · 4 Mbps</option>
+          <option value="smooth">流畅 · 8 Mbps</option>
+        </select>
+      </label>
       <button id="readClipboard" hidden>读取本次复制</button>
       <span id="lease"></span>
       <button id="acquire" class="accent">获取控制权</button>
@@ -95,6 +102,7 @@
             <span id="streamRoute"></span>
             <span id="streamDelay"></span>
             <span id="streamFps"></span>
+            <span id="streamAge"></span>
             <span id="streamRate"></span>
             <span id="streamTotal"></span>
           </div>
@@ -267,6 +275,29 @@
           <output id="diagnosticStage" role="status">未连接</output>
         </div>
         <div id="diagnosticConfig"></div>
+        <section class="quality" aria-label="实时传输指标">
+          <dl class="connectionHealth">
+            <div><dt>控制连接</dt><dd id="diagControl">—</dd></div>
+            <div><dt>画面连接</dt><dd id="diagChannel">—</dd></div>
+            <div><dt>桌面捕获</dt><dd id="diagCapture">—</dd></div>
+            <div><dt>画面新鲜度</dt><dd id="diagFresh">—</dd></div>
+          </dl>
+          <dl class="qualityStats">
+            <div><dt>当前上行</dt><dd id="diagUp">—</dd></div>
+            <div><dt>本次累计</dt><dd id="diagBytes">—</dd></div>
+            <div><dt>捕获帧率</dt><dd id="diagCaptureFps">—</dd></div>
+            <div><dt>接收帧率</dt><dd id="diagReceiveFps">—</dd></div>
+            <div><dt>当前帧龄</dt><dd id="diagAge">—</dd></div>
+            <div><dt>编码耗时</dt><dd id="diagEncode">—</dd></div>
+            <div><dt>排队字节</dt><dd id="diagQueue">—</dd></div>
+            <div><dt>待确认帧</dt><dd id="diagUnacked">—</dd></div>
+            <div><dt>合并 / 跳过</dt><dd id="diagSkip">—</dd></div>
+            <div><dt>实际编码</dt><dd id="diagCodec">—</dd></div>
+          </dl>
+          <div class="row"><span id="diagBudget"></span><span id="diagScale"></span>
+            <span id="diagQuality"></span><span id="diagPressure"></span></div>
+          <div id="diagLegend">帧龄从采集时刻估算。静止时帧龄持续增加，捕获和通道探测仍可确认画面有效。</div>
+        </section>
         <div id="diagnosticFailure" hidden></div>
         <div class="row">
           <span id="diagnosticCount"></span>

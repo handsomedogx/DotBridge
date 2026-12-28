@@ -395,3 +395,43 @@ aside { gap:12px }
   #preview .toolbar { row-gap:5px }
   #streamStats { order:1; width:100%; justify-content:end; font-size:12px }
 }
+
+/* Browser/channel health and adaptive image quality. */
+.device { flex-wrap:wrap }
+#profilePicker { display:flex; align-items:center; gap:7px; color:var(--dim) }
+#streamProfile { height:32px; color:var(--fg); border-color:#3f505d }
+#profilePicker:has(#streamProfile:disabled) { opacity:.6 }
+#streamAge { color:#c2cecf }
+#captureState[data-state=offline] { color:var(--red) }
+#captureState[data-delayed=true], .quality .delayed { color:#ffc98f }
+.quality { display:grid; gap:12px; padding:13px 15px; background:#10161b;
+  border:1px solid var(--edge); border-radius:9px }
+.quality dl { display:grid; margin:0; min-width:0; gap:12px 14px }
+.quality dl > div { display:block }
+.quality .connectionHealth dd { font-family:inherit }
+.quality dt { font-size:12px; color:var(--dim) }
+.quality dd { margin:2px 0 0; font-size:14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.quality .connectionHealth { grid-template-columns:repeat(4,minmax(0,1fr));
+  border-bottom:1px solid var(--edge); padding-bottom:11px }
+.quality .qualityStats { grid-template-columns:repeat(5,minmax(0,1fr)) }
+.quality .qualityStats dd { font-family:var(--mono) }
+.quality .row { color:#c4d0dc; font-size:13px; padding-top:10px; border-top:1px solid var(--edge) }
+.quality .row span:empty { display:none }
+#diagLegend { font-size:12px; color:var(--dim) }
+.quality .good { color:var(--mint) }
+#diagnosticEvents { height:clamp(110px,24dvh,320px) }
+@media (max-width:1110px) {
+  .device { gap:8px; padding-block:9px }
+  #profilePicker { font-size:0; gap:0 }
+  #streamProfile { font-size:12px }
+}
+@media (max-width:680px) {
+  .quality .qualityStats { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .quality .connectionHealth { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .quality dd { font-size:13px }
+}
+@container preview (max-width: 710px) {
+  #streamStats { gap:4px 6px; font-size:11px }
+  #streamTotal { padding-left:5px }
+  #preview .toolbar { padding-inline:9px }
+}

@@ -126,7 +126,10 @@ class ConnectionDiagnostics {
   }
 
   async copy() {
-    const report = ['DotBridge V6 · 画面连接诊断', $('diagnosticConfig').textContent,
+    const metrics = [...$('diagnostics').querySelectorAll('.quality dl > div')].map(row =>
+      row.querySelector('dt').textContent + ' ' + row.querySelector('dd').textContent);
+    const report = ['DotBridge V6.2 · 画面连接诊断', $('diagnosticConfig').textContent,
+      $('diagBudget').textContent, metrics.join(' · '), $('diagPressure').textContent,
       $('diagnosticStage').textContent, $('diagnosticFailure').textContent,
       ...this.events.map(item => this.line(item))].filter(Boolean).join('\n');
     const session = csrf;

@@ -69,6 +69,40 @@ const live = new LiveScreen($('screen'), $('pointerCanvas'), {
   api, onFrame, onState, onDiagnostics: data => diagnosticsPanel?.update(data)
 });
 
+const profileNames = {ai:'AI 节流',balanced:'平衡',smooth:'流畅'};
+let limits = {ai:{fps:8,mbps:2},balanced:{fps:15,mbps:4},smooth:{fps:30,mbps:8}};
+function configureDisplay(adaptive, profiles) {
+  live.adaptive = adaptive === true && typeof live.setProfile === 'function';
+  $('profilePicker').hidden = !live.adaptive;
+  if (!live.adaptive) return;
+  if (profiles) limits = profiles;
+  for (const option of $('streamProfile').options) {
+    const selected = limits[option.value];
+    if (!selected || !Number.isFinite(selected.mbps) || !Number.isFinite(selected.fps)) continue;
+    const label = profileNames[option.value] + ' · ' + selected.mbps + ' Mbps';
+    if (option.textContent !== label) option.textContent = label;
+    option.title = '目标 ' + selected.fps + ' fps，实际速率取决于画面与网络';
+  }
+  $('streamProfile').value = live.profile;
+  showBudget();
+}
+
+function showBudget() {
+  const profile = limits[live.profile];
+  $('diagBudget').textContent = !live.adaptive || !profile ? '原版画面协议' :
+    profileNames[live.profile] + ' · 目标 ' + profile.fps + ' fps / ' + profile.mbps + ' Mbps';
+  $('streamProfile').title = $('diagBudget').textContent + '。更改模式会重新连接画面';
+}
+
+$('streamProfile').onchange = () => {
+  if (!live.adaptive || !canChangeConnection()) return;
+  press = null;
+  stopSelection();
+  live.setProfile($('streamProfile').value);
+  showBudget();
+  render();
+};
+
 const compatToggle = $('compatMode');
 const isCompatMode = value => value === 'compat' || value === 'https';
 const canChangeConnection = () => !!csrf && !pending && (!streaming || mine()) &&
@@ -106,6 +140,61 @@ function streamDelay(ms) {
   return Number.isFinite(ms) && ms >= 0 ? (ms < 1 ? '<1' : Math.round(ms)) + ' ms' : '—';
 }
 
+function frameDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return streamDelay(ms);
+  if (ms < 60000) return (ms/1000).toFixed(1) + ' s';
+  return Math.floor(ms/60000) + ' 分 ' + Math.floor(ms/1000%60) + ' 秒';
+}
+
+function setReading(id, value, style = '') {
+  const el = $(id);
+  if (el.textContent !== value) el.textContent = value;
+  if (el.className !== style) el.className = style;
+}
+
+function qualityMetrics(data) {
+  const {state, open, responding, captureHealthy, healthy, congested, delayed, lagging, lossless, metrics:m={}} = data;
+  const idle = state==='idle' || state==='offline';
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString('zh-CN') : '—';
+  const rate = value => Number.isFinite(value) && value >= 0 ? value.toFixed(1)+' fps' : '—';
+  const captureIssue = captureHealthy === false;
+  const slow = !!congested && !captureIssue;
+  const stale = state==='stale';
+  const channel = state==='idle' ? '未开启' : state==='offline' ? '已断开' :
+    !open ? '协商中' : !responding ? '探测中' : data.route==='—' ? '已连接' : data.route;
+  const capture = captureHealthy == null ? '待确认' : captureIssue ? '采集异常' : '正常';
+  const freshness = idle ? '无画面' : state==='connecting' ? '等待首帧' :
+    stale ? '已过期' : state==='static' ? '静止 · 已同步' :
+    m.repairing ? '清晰恢复中' : lagging ? '更新滞后' : delayed ? '等待更新' : '已同步';
+  const title = state==='idle' ? '未连接' : state==='offline' ? '画面通道断开' :
+    captureIssue && stale ? '捕获异常 · 画面过期' : stale && !responding ? '画面探测超时' :
+    stale ? '画面过期 · 等待同步' : slow ? '画面链路拥堵' : lagging ? '画面更新滞后' : state==='connecting' ? '正在同步' :
+    state==='static' ? '静止 · 已同步' : m.repairing ? '清晰恢复中' : '捕获正常';
+  const status = $('captureState');
+  status.dataset.delayed = String((slow || lagging) && !stale);
+  setReading('diagChannel',channel,responding ? 'good' : state==='offline' ? 'error' : '');
+  setReading('diagCapture',capture,captureIssue ? 'error' : captureHealthy ? 'good' : '');
+  setReading('diagFresh',freshness,stale ? 'error' : slow || delayed ? 'delayed' : healthy ? 'good' : '');
+  setReading('diagUp',streamBytes(data.bps)+(Number.isFinite(data.bps)?'/s':''));
+  setReading('diagBytes',streamBytes(data.totalBytes));
+  setReading('diagCaptureFps',rate(m.capture_fps));
+  setReading('diagReceiveFps',rate(data.fps));
+  setReading('diagAge',frameDuration(data.ageMs),stale ? 'error' : '');
+  setReading('diagEncode',streamDelay(data.encodeMs ?? m.encode_ms));
+  setReading('diagQueue',count(m.queue_bytes) + (Number.isFinite(m.queue_bytes)?' B':''),slow?'delayed':'');
+  setReading('diagUnacked',count(m.unacked));
+  setReading('diagSkip',count(m.merged)+' / '+count(m.skipped));
+  const codec = String(data.codec || m.codec || '').toLowerCase();
+  setReading('diagCodec',({png:'PNG',webp:'WebP',h264:'H.264'})[codec] || '—');
+  setReading('diagScale',Number.isFinite(m.scale) ? '编码比例 ' + Math.round(m.scale*100) + '%' : '');
+  setReading('diagQuality',lossless === true ? '无损' : lossless === false ?
+    (Number.isFinite(m.quality) ? '有损 · 质量 ' + m.quality : '有损') : '');
+  setReading('diagPressure',captureIssue ? '采集异常' : slow ? '链路拥堵' :
+    responding && m.congested === false ? '链路正常' : '',captureIssue ? 'error' : slow ? 'delayed' : '');
+  return title;
+}
+
 const turnExpiryFormat = new Intl.DateTimeFormat('zh-CN', {dateStyle:'short', timeStyle:'medium', hour12:false});
 function turnStatus(enabled, expiresAt) {
   if (Number.isFinite(expiresAt) && expiresAt > 0) {
@@ -116,7 +205,7 @@ function turnStatus(enabled, expiresAt) {
   return typeof enabled === 'boolean' ? (enabled ? '已配置 TURN' : '未配置 TURN') : '';
 }
 
-function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, protocol,
+function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, protocol, ageMs,
                         relayProtocol, iceRtt, turnEnabled, turnExpiresAt}) {
   const stats = $('streamStats');
   stats.hidden = state === 'offline';
@@ -136,6 +225,7 @@ function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, pro
     state === 'connecting' ? '协商中' : '路径未知';
   $('streamDelay').textContent = 'RTT ' + streamDelay(rtt);
   $('streamFps').textContent = (Number.isFinite(fps) ? fps.toFixed(1) : '—') + ' fps';
+  $('streamAge').textContent = '帧龄 ' + frameDuration(ageMs);
   $('streamRate').textContent = '↑ ' + streamBytes(bps) + (Number.isFinite(bps) ? '/s' : '');
   $('streamTotal').textContent = '累计 ' + streamBytes(totalBytes);
   const path = compat ? [
@@ -150,6 +240,7 @@ function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, pro
   ];
   stats.title = [
     ...path,
+    '帧龄从采集时刻估算，静止且同步时无需重复传图',
     '↑ 为桌面上行速率，累计为本次连接收到的字节数',
     '统计画面通道的二进制数据，含指针与健康状态，不含协议开销或操作命令'
   ].filter(Boolean).join('\n');
@@ -158,13 +249,10 @@ function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, pro
 function onState(metrics) {
   if (!streaming) return;
   const {state} = metrics;
-  const title = {
-    connecting:'正在同步', live:'捕获正常', static:'静止 · 已同步',
-    stale:'画面过期 · 捕获异常或失步', offline:'连接中断'
-  };
+  const title = qualityMetrics(metrics);
   const status = $('captureState');
+  setReading('captureState',title);
   if (status.dataset.state !== state) {
-    status.textContent = title[state] || title.offline;
     status.dataset.state = state;
     if (frame?.tree && (state === 'stale' || state === 'offline')) discardTree();
   }
@@ -182,6 +270,7 @@ function stopScreen() {
   $('captureState').textContent = '未连接';
   $('captureState').dataset.state = 'idle';
   streamMetrics({state:'offline'});
+  qualityMetrics({state:'idle'});
   $('version').textContent = '';
 }
 
@@ -198,7 +287,15 @@ async function api(path, body) {
     opts.body = JSON.stringify(body);
   }
   const timeout = path === 'execute' ? 20000 : path.startsWith('actions/') ? 5000 : 12000;
-  return requestJson(path, opts, timeout);
+  const isControl = path !== 'login' && path !== 'logout' && !path.startsWith('live/');
+  try {
+    const response = await requestJson(path, opts, timeout);
+    if (csrf && isControl) connected(true);
+    return response;
+  } catch (error) {
+    if (csrf && isControl && (!error.status || error.status >= 500)) connected(false);
+    throw error;
+  }
 }
 
 function clearFrame() {
@@ -266,6 +363,7 @@ function render() {
   $('acquire').textContent = mine() ? '续期控制' : '获取控制权';
   $('acquire').disabled = pending || lease === 'busy';
   $('release').disabled = !mine();
+  $('streamProfile').disabled = !canChangeConnection();
   if (compatToggle && !compatToggle.hidden) {
     const selected = isCompatMode(live.mode);
     compatToggle.disabled = !canChangeConnection();
@@ -345,16 +443,18 @@ $('manualMode').onclick = () => setMode(false);
 $('aiMode').onclick = () => setMode(true);
 
 function connected(online) {
-  $('online').textContent = online ? '在线' : '连接中断';
+  $('online').textContent = online ? '控制在线' : '控制请求异常';
   $('online').classList.toggle('error', !online);
+  setReading('diagControl',online ? '已连接' : '请求失败',online ? 'good' : 'error');
 }
 
 async function status(initial = false) {
   const version = revision;
-  const {device, control, csrf: token} = await api('status');
+  const {device, control, csrf: token, adaptive, profiles} = await api('status');
   if (version !== revision) return;
   csrf = token;
   connected(true);
+  configureDisplay(adaptive,profiles);
   $('machine').textContent = device.name;
   const {screen: s, monitors} = device;
   deviceScreen = s;
@@ -395,7 +495,7 @@ async function logs() {
 }
 
 function report(error) {
-  const reason = error instanceof TypeError ? '连接中断，请检查服务状态' : error.message;
+  const reason = error instanceof TypeError ? '控制请求失败，请检查服务状态' : error.message;
   if (csrf) feedback(reason, 'error');
   else $('loginError').textContent = reason;
 }
@@ -500,6 +600,7 @@ function metrics(transfer, elapsed) {
 function onFrame(meta) {
   if (!streaming || !mine()) return;
   const changed = !frame || meta.session_id !== frame.session_id || meta.epoch !== frame.epoch ||
+    meta.mapping_id !== frame.mapping_id ||
     ['x','y','width','height'].some(k => meta.screen[k] !== frame.screen[k]);
   const sameWindow = !changed && !!meta.window_id && meta.window_id === frame.window_id;
   if (changed) {
@@ -524,7 +625,7 @@ function onFrame(meta) {
   else if (previous.tree && previous.tree.source === previous.frame_id) markSnapshot();
   if (previous && changed) {
     $('marker').hidden = true;
-    $('physical').textContent = '会话、显示布局或同步状态已变化，请重新核对目标';
+    $('physical').textContent = '会话、显示比例、布局或同步状态已变化，请重新核对目标';
   }
   $('version').textContent = '帧 ' + frame.frame_id.split('.').at(-1);
   $('version').title = $('frameId').textContent = frame.frame_id;
@@ -883,7 +984,7 @@ $('sendText').onclick = () => send({type:'text', text:$('text').value}, manual.t
 // Metadata polling never refreshes the lease or the desktop.
 setInterval(render, 500);
 setInterval(() => {
-  if (csrf && !pending) status().catch(error => { connected(false); report(error); });
+  if (csrf && !pending) status().catch(() => { if (csrf) connected(false); });
 }, 5000);
 document.addEventListener('DOMContentLoaded', () => {
   status(true).catch(error => { if (error.status !== 401) report(error); });
