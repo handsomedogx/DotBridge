@@ -23,6 +23,7 @@ from unittest.mock import patch
 
 BASE = "e62aeeb"
 CASES = ("static", "clock", "wallpaper")
+APPS = ("calculator", "edge")
 HOLE = [1806, 1036, 1905, 1059]
 
 
@@ -90,14 +91,11 @@ def capture_times(version):
 
 
 MONITOR = """() => {
-    const h=window.study={frames:[],received:0,bytes:0,image:0,ackBacklog:0, metrics:[],
+    const h=window.study={frames:[],bytes:0,image:0, metrics:[],
       broken:0,headers:0, queues:[],reset:0};
     const draw=live.onFrame, receive=live.receive.bind(live);
     const seq=id=>Number(id.split('.').at(-1));
     let last=null, remaining=0;
-    h.frames.push([seq(frame.frame_id), lab.first,frame.captured_ms||null,frame.image_bytes,
-      frame.encoding,frame.base_frame_id===null,frame.regions.map(r=>r.slice(0,4))]);
-    last=frame.frame_id;
     live.onFrame = f => {
       if(f.base_frame_id && f.base_frame_id!==last) h.broken++;
       h.frames.push([seq(f.frame_id),performance.now(),f.captured_ms||null,f.image_bytes,
@@ -126,7 +124,7 @@ MONITOR = """() => {
         }
       }
       h.bytes+=b.length;
-      h.queues.push(link.pending);
+      h.queues.push(link.pending||0);
       receive(link,b);
     };
     const reset=live.reset.bind(live);
@@ -142,9 +140,23 @@ MONITOR = """() => {
         wire_bytes:live.link.totalBytes-h.start.initialBytes,image_bytes:h.image-h.start.image,
         bytes_before_window:h.start.initialBytes, observed_bytes:h.bytes-h.start.bytes,headers:h.headers-h.start.full,
         max_decode_pending:Math.max(0,...h.queues),broken_base:h.broken,resets:h.reset,
-        first:h.frames[0],total_bytes_since_open:live.link.totalBytes};
+        first:h.frames[0],extra_image_bytes_since_first:h.image-h.frames[0][3],
+        elapsed_since_open_ms:Math.round(performance.now()-lab.begin),
+        total_bytes_since_open:live.link.totalBytes};
     };
 }"""
+
+
+@contextmanager
+def instrumented(pw, desktop, factory, row):
+    from tools import target_lab
+
+    script = f"() => {{ ({target_lab.INSTRUMENT})(); ({MONITOR})(); }}"
+    with (
+        patch.object(target_lab, "INSTRUMENT", script),
+        target_lab.bench(pw, desktop, factory, row) as page,
+    ):
+        yield page
 
 
 def align(page):
@@ -235,7 +247,6 @@ def aggregate(result, stamps, offset):
 def measurement(args, case, pw):
     from tools.lab import wait
     from tools.synthetic import Capture, Desktop
-    from tools.target_lab import bench
 
     class Fake(Desktop):
         def device(self):
@@ -266,9 +277,8 @@ def measurement(args, case, pw):
     with (
         surface(case if args.real else "wallpaper"),
         capture_times(args.version) as stamps,
-        bench(pw, desktop, factory, row) as page,
+        instrumented(pw, desktop, factory, row) as page,
     ):
-        page.evaluate(MONITOR)
         rtt, offset = align(page)
         row["clock_sync_rtt_ms"] = round(rtt, 3)
         page.wait_for_timeout(2000)
@@ -292,7 +302,9 @@ def measurement(args, case, pw):
         if case == "clock" and args.real:
             row["passed"] &= row["patches_outside_clock"] == 0 and row["patches"] > 0
         elif case == "static" and args.real:
-            row["passed"] &= row["image_bytes"] == 0
+            row["passed"] &= (
+                row["image_bytes"] == row["extra_image_bytes_since_first"] == 0
+            )
         else:
             row["passed"] &= row["frames"] > 0
     return row
@@ -301,7 +313,7 @@ def measurement(args, case, pw):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True, choices=("61", "62"))
-    parser.add_argument("--cases", nargs="+", choices=CASES, default=list(CASES))
+    parser.add_argument("--cases", nargs="+", choices=CASES + APPS, default=list(CASES))
     parser.add_argument(
         "--seconds", type=int, default=60, choices=range(2, 121), metavar="2..120"
     )
@@ -329,17 +341,22 @@ def main():
         with sync_playwright() as pw:
             for case in args.cases:
                 print("starting", case, flush=True)
+                result = {"stage": case}
                 try:
-                    result = measurement(args, case, pw)
+                    if case in APPS:
+                        from tools.bench62_controls import run_app
+
+                        run_app(args, case, pw, result, sys.modules[__name__])
+                    else:
+                        result = measurement(args, case, pw)
                 except Exception as exc:  # noqa: BLE001 - never echo untrusted browser data
-                    result = {
-                        "stage": case,
-                        "passed": False,
-                        "failure": type(exc).__name__,
-                    }
+                    result.update(passed=False, failure=type(exc).__name__)
                     tb = exc.__traceback__
                     while tb:
-                        if tb.tb_frame.f_code.co_filename == __file__:
+                        if Path(tb.tb_frame.f_code.co_filename).name.startswith(
+                            "bench62"
+                        ):
+                            result["source"] = Path(tb.tb_frame.f_code.co_filename).name
                             result["line"] = tb.tb_lineno
                         tb = tb.tb_next
                 report["runs"].append(result)
