@@ -38,7 +38,13 @@ def wait(probe, timeout=12):
 @contextmanager
 def serve(app, sock):
     config = uvicorn.Config(
-        app, access_log=False, proxy_headers=False, ws="none", log_config=None
+        app,
+        access_log=False,
+        proxy_headers=False,
+        ws="websockets-sansio",
+        ws_max_size=512,
+        ws_per_message_deflate=False,
+        log_config=None,
     )
     server = uvicorn.Server(config)
     thread = threading.Thread(

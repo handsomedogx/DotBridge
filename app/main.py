@@ -4,13 +4,14 @@ import time
 from contextlib import asynccontextmanager, nullcontext
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from mss.exception import ScreenShotError
 
 from app.adapters.windows import WindowsAdapter
+from app.api.origin import bind_origin
 from app.api.routes import routes
 from app.core.config import ROOT, Settings, initialize
 from app.core.control import Bridge
@@ -47,45 +48,15 @@ def create_app(
                 await bridge.live.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    local = f"http://{HOST}:{settings.port}"
 
     @app.middleware("http")
     async def security(request: Request, call_next):
         headers = request.headers
-        host = headers.get("host")
-        if len(headers.getlist("host")) != 1:
-            return error(400, "host")
-        if f"http://{host}" == local:
-            if any(
-                name in headers
-                for name in (
-                    "cf-connecting-ip",
-                    "cf-ray",
-                    "x-forwarded-for",
-                    "forwarded",
-                )
-            ):
-                return error(403, "proxy")
-            origin = local
-        elif public_origin and f"https://{host}" == public_origin:
-            if headers.get("x-forwarded-proto") != "https":
-                return error(403, "https_required")
-            origin = public_origin
-        else:
-            return error(403, "host")
-        request.state.origin = origin
-        request.state.remote = origin != local
-        request.state.cookie = (
-            "__Host-dotbridge"
-            if request.state.remote
-            else (
-                "dotbridge" if settings.port == 8765 else f"dotbridge-{settings.port}"
-            )
-        )
-        if (request.method == "POST" or "origin" in headers) and headers.getlist(
-            "origin"
-        ) != [origin]:
-            return error(403, "origin")
+        try:
+            bind_origin(request, settings.port, public_origin)
+        except HTTPException as exc:
+            return error(exc.status_code, exc.detail)
+        ws_origin = request.state.origin.replace("http", "ws", 1)
         if request.method == "POST":
             if (
                 headers.get("content-type", "").split(";")[0].strip().lower()
@@ -107,7 +78,7 @@ def create_app(
                 "Cache-Control": "no-store",
                 "Content-Security-Policy": (
                     "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
-                    "base-uri 'none'; form-action 'self'; object-src 'none'"
+                    f"connect-src 'self' {ws_origin}; base-uri 'none'; form-action 'self'; object-src 'none'"
                 ),
                 "X-Content-Type-Options": "nosniff",
                 "X-Frame-Options": "DENY",
@@ -170,7 +141,7 @@ def create_app(
     async def unavailable(request, exc):
         return error(503, "desktop_unavailable")
 
-    app.include_router(routes(bridge))
+    app.include_router(routes(bridge, public_origin))
 
     @app.get("/")
     def console():
@@ -238,7 +209,9 @@ def main():
                 proxy_headers=False,
                 access_log=False,
                 server_header=False,
-                ws="none",
+                ws="websockets-sansio",
+                ws_max_size=512,
+                ws_per_message_deflate=False,
             )
             uvicorn.Server(config).run(sockets=[sock])
 

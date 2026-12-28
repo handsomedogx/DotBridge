@@ -168,7 +168,9 @@ def serve(desktop, relay, external, report):
                     access_log=False,
                     log_level="critical",
                     proxy_headers=False,
-                    ws="none",
+                    ws="websockets-sansio",
+                    ws_max_size=512,
+                    ws_per_message_deflate=False,
                     timeout_graceful_shutdown=3,
                 )
             )

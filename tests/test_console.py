@@ -1,6 +1,7 @@
 """Optional headless Chromium smoke test. No Windows input or real screen capture."""
 
 import os
+import secrets
 import socket
 import threading
 import time
@@ -76,12 +77,27 @@ def console():
             desktop.stopped.set()
 
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        # This Windows host also leases low ports (including 6666), which
+        # browsers refuse to navigate to. Bind an unused high port instead.
+        for _ in range(32):
+            try:
+                sock.bind(("127.0.0.1", 20000 + secrets.randbelow(28000)))
+                break
+            except OSError:
+                continue
+        else:
+            pytest.fail("No free loopback port for the browser fixture")
         port = sock.getsockname()[1]
         settings = Settings(password=PASSWORD, port=port)
         app = create_app(settings, adapter=desktop, capture_factory=FakeCapture)
         config = uvicorn.Config(
-            app, access_log=False, proxy_headers=False, ws="none", log_config=None
+            app,
+            access_log=False,
+            proxy_headers=False,
+            ws="websockets-sansio",
+            ws_max_size=512,
+            ws_per_message_deflate=False,
+            log_config=None,
         )
         server = uvicorn.Server(config)
         worker = threading.Thread(
@@ -501,7 +517,10 @@ def test_no_webrtc_in_browser_explains_zero_bytes(page, console):
     pw.expect(page.locator("#diagnosticFailure")).to_contain_text(
         "未提供 RTCPeerConnection"
     )
-    assert not page.evaluate("valid()")
+    pw.expect(page.locator("#picture")).to_have_attribute(
+        "aria-disabled", "false", timeout=8000
+    )
+    assert page.evaluate("valid() && live.link.route==='WS'")
     assert not desktop.events
 
 

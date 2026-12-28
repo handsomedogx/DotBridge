@@ -1,8 +1,16 @@
 # DotBridge V6 · Windows 实时工作台
 
-从 V4 的 `4739c35` 建立的独立实验分支 `feature/change-driven-screen`。Windows 通过 DXGI 捕获物理桌面，经 WebRTC 发送变化的像素。浏览器直接在 Canvas 上还原。只在主动读取控件或校验明确的 `expect` 时访问 Windows UI Automation。无需浏览器扩展。
+从 V4 的 `4739c35` 建立的独立实验分支 `feature/change-driven-screen`。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。只在主动读取控件或校验明确的 `expect` 时访问 Windows UI Automation。无需浏览器扩展。
 
-[两阶段实测报告](docs/acceptance.md) · [画面线协议](docs/protocol.md) · [参数模板](.env.example)
+[兼容模式实测](docs/compatibility.md) · [两阶段实测报告](docs/acceptance.md) · [画面协议](docs/protocol.md) · [参数模板](.env.example)
+
+## 云浏览器快速连接
+
+刷新工作台并登录，点击工具栏 **兼容模式** 再获取控制权。已在控制中时直接点击会重新同步画面。外网优先使用当前域名下的 WSS，WebSocket 不可用时自动改用 HTTPS 二进制差分。如果只允许 HTTPS，可在 **连接诊断 → 画面连接** 中选择 **仅 HTTPS 差分** 并应用。手动选择兼容模式无需 ICE、STUN 或 TURN。
+
+默认自动模式优先尝试 WebRTC。浏览器缺少 WebRTC 或收集到零个 ICE 候选时会转入兼容模式。WebRTC 和可用中继都失败时也可转入兼容模式。手动强制 TURN 仍只测所选协议，便于独立验收。状态栏显示实际的传输路径。兼容模式下，远程画面和控制请求都经过现有 Cloudflare Tunnel，连接本机回环地址时显示 WS 或 HTTP。
+
+已有环境升级请在本工作区执行 `uv pip install -r requirements.txt`，以安装 WebSocket 依赖。服务仍只监听原有端口，无需新凭据或新隧道。
 
 ## 本机运行
 
@@ -76,7 +84,7 @@ POST 仅接受同源 JSON，正文上限 32 KiB。登录外需要会话 Cookie �
 ### 跨网连接诊断
 
 1. 刷新页面并登录，点工具栏的 **连接诊断**。可在接管前选择 **强制 TURN · TCP** 或其他协议，点 **应用设置**，关闭弹窗再获取控制权。已有控制权时点 **应用并重连**。切换不续租，断线不重发输入。
-2. 强制模式只尝试所选中继，失败后保留记录。检查双方是否取得 relay 候选、IPv4/IPv6 能否配对、ICE 是否收到应答，然后核对 DTLS、DataChannel、第一片图像、首帧绘制和确认。若提示未提供 RTCPeerConnection，浏览器环境无法建立画面通道。0 B 或 HTTP 登录成功都不足以判定具体原因。
+2. 强制模式只尝试所选中继，失败后保留记录。检查双方是否取得 relay 候选、IPv4/IPv6 能否配对、ICE 是否收到应答，然后核对 DTLS、DataChannel、第一片图像、首帧绘制和确认。若提示未提供 RTCPeerConnection，可改用兼容模式。0 B 或 HTTP 登录成功都不足以判定具体原因。
 3. 保持控制时也能用弹窗中的 **停止控制** 急停。可在释放控制后重新打开弹窗，点 **复制诊断记录**，退出登录前保存本轮结果。记录只保留最近 120 条，未包含候选 IP、SDP、口令、屏幕内容或命令文本。桌面侧日志使用独立的短追踪编号。
 4. 恢复日常使用时选择 **自动** 并应用。中继协议指客户端到 TURN 的连接，ICE 候选本身仍可能标作 UDP。协议已配置不代表实际可达。
 
@@ -94,6 +102,9 @@ POST 仅接受同源 JSON，正文上限 32 KiB。登录外需要会话 Cookie �
 | POST `/live/config`、`/live/offer` | 获取 ICE 配置，用 `{sdp}` 交换 WebRTC 应答与流会话标识 |
 | POST `/live/prepare`、`/live/cancel` | 在桌面端预分配指定协议的 TURN 候选，或放弃尚未使用的预留 |
 | GET `/live/diagnostics` | 仅控制者读取自己最近一次协商的桌面端记录，读取不续租 |
+| POST `/live/connect` | 提交 `transport` 为 ws 或 http，取得画面会话标识。WebSocket 另发一次性票据 |
+| WebSocket `/live/ws` | 校验同源、Cookie、独占控制权和票据后推送二进制图像及健康信息 |
+| POST `/live/poll` | 发送绘制确认和健康探测，在二进制响应中返回健康信息及可选的新画面 |
 | POST `/tree` | 提交 `frame_id`，返回当前控件、窗口标识、时间和有效期 |
 | POST `/observe`、GET `/frames/{frame_id}` | 提交可选物理 `region`，经再次鉴权取只读 PNG |
 | GET `/windows`、POST `/clipboard` | 按需列出窗口或凭显式复制动作 ID 读取一次对应版本 |

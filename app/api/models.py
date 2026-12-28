@@ -18,6 +18,17 @@ class RelayRequest(Body):
     transport: Literal["udp", "tcp", "tls"]
 
 
+class StreamConnect(Body):
+    transport: Literal["ws", "http"]
+
+
+class ScreenPoll(Body):
+    session_id: str = Field(min_length=1, max_length=64, repr=False)
+    ping: int = Field(ge=0, le=9007199254740991)
+    ack: str | None = Field(default=None, min_length=1, max_length=64, repr=False)
+    reset: bool = False
+
+
 class RelayCancel(Body):
     reservation: str = Field(min_length=1, max_length=64, repr=False)
 

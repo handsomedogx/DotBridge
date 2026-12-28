@@ -216,6 +216,8 @@ def test_waiting_poll_does_not_block_stop_or_return_after_revocation(lab, monkey
         sid = connect(tab, "http")["session_id"]
         frame = first_http(tab, sid)
         body = {"session_id": sid, "ping": 99, "ack": frame["frame_id"]}
+        # The first acknowledgment is confirmed without waiting for new pixels.
+        assert list(packets(tab.post(POLL, json={**body, "ping": 98})))
         pending = pool.submit(tab.post, POLL, json=body)
         assert entered.wait(2)
         duplicate = tab.post(POLL, json={**body, "ping": 100})

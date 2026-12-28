@@ -4,7 +4,15 @@ import time
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from starlette.concurrency import run_in_threadpool
 
 from app.api.models import (
@@ -16,27 +24,31 @@ from app.api.models import (
     Offer,
     RelayCancel,
     RelayRequest,
+    ScreenPoll,
     Snapshot,
+    StreamConnect,
     TreeRequest,
 )
+from app.api.origin import bind_origin
 from app.core.cloudflare_turn import TurnIssueError, resolve_turn
+from app.core.compat import PollStream, SocketStream
 from app.core.config import turn_transport
 from app.core.control import Bridge, Session
 from app.core.execution import perform
 from app.core.stream import LiveStream
 
 
-def routes(bridge: Bridge):
+def routes(bridge: Bridge, public_origin=None):
     router = APIRouter(prefix="/api")
     gate = asyncio.Lock()
     issue_gate = asyncio.Lock()
 
-    def verify(request: Request):
+    def verify(request: Request | WebSocket):
         bridge.expire()
         session = bridge.sessions.get(request.cookies.get(request.state.cookie))
         if not session or session.origin != request.state.origin:
             raise HTTPException(401, "login_required")
-        if request.method == "POST":
+        if request.scope.get("method") == "POST":
             token = request.headers.get("x-csrf-token", "")
             if not secrets.compare_digest(token.encode(), session.csrf.encode()):
                 raise HTTPException(403, "csrf")
@@ -181,13 +193,86 @@ def routes(bridge: Bridge):
             else {"ref": None, "events": []}
         )
 
-    def replace_stream(session, servers, policy):
+    def install_stream(session, stream):
         if bridge.live:
             bridge.live.stop()
         bridge.frame = None
         session.streaming = True
-        stream = bridge.live = LiveStream(bridge, session, servers, policy)
+        bridge.live = stream
         return stream
+
+    def replace_stream(session, servers, policy):
+        return install_stream(session, LiveStream(bridge, session, servers, policy))
+
+    @router.post("/live/connect")
+    async def connect(session: Current, body: StreamConnect):
+        bridge.require_owner(session)
+        if bridge.active:
+            raise HTTPException(409, "in_progress")
+        cls = SocketStream if body.transport == "ws" else PollStream
+        stream = install_stream(session, cls(bridge, session))
+        result = {"session_id": stream.id, "diagnostics": stream.trace.payload()}
+        if isinstance(stream, SocketStream):
+            result["ticket"] = stream.ticket
+        return result
+
+    @router.websocket("/live/ws")
+    async def socket_channel(socket: WebSocket):
+        # Upgrade requests bypass HTTP middleware. Cookies, origin, exclusive
+        # lease and a single-use ticket from the CSRF-protected POST are required.
+        attached = False
+        try:
+            bind_origin(socket, bridge.config.port, public_origin)
+            async with gate:
+                session = verify(socket)
+                bridge.require_owner(session)
+                stream = bridge.live
+                if (
+                    not isinstance(stream, SocketStream)
+                    or not stream.owns()
+                    or not stream.ticket
+                ):
+                    raise HTTPException(409, "stale_frame")
+            await socket.accept()
+            message = await asyncio.wait_for(socket.receive(), 4)
+            async with gate:
+                bridge.require_owner(session)
+                if verify(socket) is not session or not stream.attach(
+                    socket, message.get("text")
+                ):
+                    raise HTTPException(403, "ticket")
+                attached = True
+            await stream.receive()
+        except (HTTPException, TimeoutError, ValueError, WebSocketDisconnect, OSError):
+            if not attached and socket.client_state.name != "DISCONNECTED":
+                await socket.close(code=1008)
+        finally:
+            if attached:
+                stream.stop()
+
+    @router.post("/live/poll", dependencies=[Depends(check_access)])
+    async def poll(request: Request, body: ScreenPoll):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            stream = bridge.live
+            if (
+                not isinstance(stream, PollStream)
+                or stream.id != body.session_id
+                or not stream.owns()
+            ):
+                raise HTTPException(409, "stale_frame")
+        # A waiting poll never holds the input/emergency-stop gate.
+        data = await stream.poll(body)
+        async with gate:
+            bridge.require_owner(session)
+            if not stream.owns():
+                raise HTTPException(409, "stale_frame")
+        return Response(
+            data,
+            media_type="application/octet-stream",
+            headers={"X-Accel-Buffering": "no"},
+        )
 
     @router.post("/live/prepare", dependencies=[Depends(check_access)])
     async def prepare(request: Request, model: RelayRequest):

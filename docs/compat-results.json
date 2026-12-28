@@ -1,0 +1,299 @@
+{
+  "static_60s": {
+    "utc": "2026-12-28T04:56:43.945941+00:00",
+    "generated_pixels_only": true,
+    "cloudflare": false,
+    "proxy": false,
+    "quick": false,
+    "runs": [
+      {
+        "case": "compat",
+        "stage": "passed",
+        "requests": {
+          "connects": 2,
+          "last_connect_status": 200,
+          "ws": 1,
+          "binary_ws": 271,
+          "poll": 2,
+          "binary_poll": 2
+        },
+        "route": "WS",
+        "first_ms": 43,
+        "first_png_bytes": 407679,
+        "size": [
+          1920,
+          1080
+        ],
+        "still_ms": 60008,
+        "still_wire_bytes": 39866,
+        "still_image_bytes": 0,
+        "still_versions": 0,
+        "still_polls": 1483,
+        "patch_png_bytes": 1557,
+        "old_rejected_409": true,
+        "stale_ms": 1984,
+        "paused_live_pong_and_409": true,
+        "reconnected_route": "HTTP",
+        "recovered_full_clicks": 1,
+        "stopped": true,
+        "unexpected_requests": 0
+      },
+      {
+        "case": "https",
+        "stage": "passed",
+        "requests": {
+          "connects": 2,
+          "last_connect_status": 200,
+          "poll": 166,
+          "binary_poll": 166
+        },
+        "route": "HTTP",
+        "first_ms": 35,
+        "first_png_bytes": 407679,
+        "size": [
+          1920,
+          1080
+        ],
+        "still_ms": 60016,
+        "still_wire_bytes": 25471,
+        "still_image_bytes": 0,
+        "still_versions": 0,
+        "still_polls": 1482,
+        "patch_png_bytes": 1557,
+        "old_rejected_409": true,
+        "stale_ms": 1646,
+        "paused_live_pong_and_409": true,
+        "reconnected_route": "HTTP",
+        "recovered_full_clicks": 1,
+        "stopped": true,
+        "unexpected_requests": 0
+      }
+    ],
+    "edge": "159.0.4402.78"
+  },
+  "real_windows": [
+    {
+      "utc": "2026-12-28T05:00:05.578840+00:00",
+      "case": "zero-ice",
+      "port": 8765,
+      "named_tunnel": false,
+      "stage": "passed",
+      "proxy": false,
+      "requests": {
+        "/api/status 401": 1,
+        "/api/login 200": 1,
+        "/api/status 200": 2,
+        "connects": 1,
+        "last_connect_status": 200,
+        "ws": 1,
+        "binary_ws": 17
+      },
+      "route": "WS",
+      "first": {
+        "bytes": 25897,
+        "ms": 2731,
+        "full": true
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "static_bytes": 0,
+      "patch": {
+        "bytes": 950,
+        "rectangles": [
+          [
+            412,
+            187,
+            37,
+            59
+          ]
+        ],
+        "full": false
+      },
+      "stats": [
+        "兼容 WS",
+        "RTT 3 ms",
+        "累计 28.5 KiB"
+      ],
+      "stages": [
+        "自动切换 WebSocket",
+        "申请兼容画面",
+        "等待 WebSocket 鉴权",
+        "WebSocket 已打开",
+        "收到通道探测响应",
+        "收到首个图像分片",
+        "首帧已绘制",
+        "画面已同步",
+        "WebSocket 已鉴权",
+        "收到通道探测",
+        "桌面捕获成功",
+        "首帧已编码",
+        "首帧已提交到通道",
+        "收到画面确认"
+      ],
+      "released": true
+    },
+    {
+      "utc": "2026-12-28T05:00:16.908884+00:00",
+      "case": "zero-ice",
+      "port": 8765,
+      "named_tunnel": true,
+      "stage": "passed",
+      "proxy": true,
+      "requests": {
+        "network_error csp": 1,
+        "/api/status 401": 1,
+        "/api/login 200": 1,
+        "/api/status 200": 2,
+        "connects": 1,
+        "last_connect_status": 200,
+        "ws": 1,
+        "binary_ws": 20
+      },
+      "route": "WSS",
+      "first": {
+        "bytes": 25897,
+        "ms": 3941,
+        "full": true
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "static_bytes": 0,
+      "patch": {
+        "bytes": 950,
+        "rectangles": [
+          [
+            412,
+            187,
+            37,
+            59
+          ]
+        ],
+        "full": false
+      },
+      "stats": [
+        "兼容 WSS",
+        "RTT 312 ms",
+        "累计 28.9 KiB"
+      ],
+      "stages": [
+        "自动切换 WebSocket",
+        "申请兼容画面",
+        "等待 WebSocket 鉴权",
+        "WebSocket 已打开",
+        "收到通道探测响应",
+        "收到首个图像分片",
+        "首帧已绘制",
+        "画面已同步",
+        "WebSocket 已鉴权",
+        "收到通道探测",
+        "桌面捕获成功",
+        "首帧已编码",
+        "首帧已提交到通道",
+        "收到画面确认"
+      ],
+      "released": true
+    },
+    {
+      "utc": "2026-12-28T05:00:34.883613+00:00",
+      "case": "zero-ice-blocked-ws",
+      "port": 8765,
+      "named_tunnel": true,
+      "stage": "passed",
+      "proxy": true,
+      "requests": {
+        "network_error csp": 1,
+        "/api/status 401": 1,
+        "/api/login 200": 1,
+        "/api/status 200": 2,
+        "connects": 2,
+        "last_connect_status": 200,
+        "poll": 8,
+        "binary_poll": 8,
+        "network_error net::ERR_ABORTED": 1
+      },
+      "route": "HTTPS",
+      "first": {
+        "bytes": 25897,
+        "ms": 3411,
+        "full": true
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "static_bytes": 0,
+      "patch": {
+        "bytes": 950,
+        "rectangles": [
+          [
+            412,
+            187,
+            37,
+            59
+          ]
+        ],
+        "full": false
+      },
+      "stats": [
+        "兼容 HTTPS",
+        "RTT 317 ms",
+        "累计 28.9 KiB"
+      ],
+      "stages": [
+        "使用 HTTP 二进制差分",
+        "申请兼容画面",
+        "等待二进制长轮询",
+        "等待二进制差分",
+        "收到通道探测响应",
+        "收到首个图像分片",
+        "首帧已绘制",
+        "画面已同步",
+        "长轮询已连接",
+        "桌面捕获成功",
+        "首帧已编码",
+        "收到通道探测",
+        "首帧已提交到通道",
+        "收到画面确认"
+      ],
+      "released": true
+    }
+  ],
+  "access_failures": [
+    {
+      "utc": "2026-12-28T04:56:30.673495+00:00",
+      "generated_pixels_only": true,
+      "cloudflare": true,
+      "proxy": true,
+      "quick": false,
+      "runs": [
+        {
+          "case": "zero-ice",
+          "stage": "dashboard",
+          "requests": {},
+          "failure": "RuntimeError"
+        },
+        {
+          "case": "zero-ice-blocked-ws",
+          "stage": "login",
+          "requests": {},
+          "failure": "TimeoutError"
+        }
+      ],
+      "edge": "159.0.4402.78"
+    },
+    {
+      "utc": "2026-12-28T04:59:39.270463+00:00",
+      "case": "zero-ice",
+      "port": 8765,
+      "named_tunnel": true,
+      "stage": "login",
+      "proxy": false,
+      "requests": {},
+      "failure": "TimeoutError"
+    }
+  ]
+}

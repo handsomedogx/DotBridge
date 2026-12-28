@@ -35,7 +35,7 @@ const iceErrorHints = {
 // decode and paint. No desktop input is carried or retried here.
 class LiveScreen {
   constructor(canvas, pointer, callbacks) {
-    Object.assign(this, callbacks, {canvas, pointer, active:false});
+    Object.assign(this, callbacks, {canvas, pointer, active:false, supportsCompat:true});
     this.clearDiagnostics();
   }
 
@@ -95,9 +95,10 @@ class LiveScreen {
   }
 
   setMode(mode) {
-    if (!['auto','udp','tcp','tls'].includes(mode)) return;
+    if (!['auto','udp','tcp','tls','compat','https'].includes(mode)) return;
     this.mode = mode;
-    this.log(null, '模式已选择',mode === 'auto' ? '自动' : '强制 TURN ' + mode.toUpperCase());
+    const label = {auto:'自动',compat:'兼容模式',https:'仅 HTTPS 差分'}[mode];
+    this.log(null, '模式已选择',label || '强制 TURN ' + mode.toUpperCase());
     if (this.active) this.start();
   }
 
@@ -117,14 +118,15 @@ class LiveScreen {
     clearTimeout(link.gatherTimer);
     link.finishGather?.();
     if (link.reservation) this.api('live/cancel',{reservation:link.reservation}).catch(() => {});
+    if (link.compat) link.channel?.close();
     link.pc?.close();
     link.shape?.close();
   }
 
-  lost(link, reason='连接中断', retry=true) {
+  lost(link, reason='连接中断', retry=true, skipIce=false) {
     if (link !== this.link) return;
     const next = link.remaining?.[0];
-    const canRelay = next && Date.now() >= this.relayRetryAt &&
+    const canRelay = !skipIce && next && Date.now() >= this.relayRetryAt &&
       (!this.expiresAt || Date.now() < this.expiresAt*1000);
     const detail = [link.pc?.iceConnectionState && 'ICE ' + link.pc.iceConnectionState,
       link.pc?.connectionState && 'PC ' + link.pc.connectionState,
@@ -133,6 +135,12 @@ class LiveScreen {
     this.stop();
     this.active = true; // the user can explicitly reconnect without taking another lease
     this.onState({state:'offline',healthy:false,route:'—'});
+    if (retry && (link.compat || (this.mode==='auto' && !this.forced && !canRelay))) {
+      const path = link.compat ? 'http' : 'ws';
+      this.log(null,path==='ws' ? '自动切换 WebSocket' : '使用 HTTP 二进制差分');
+      this.retry = setTimeout(() => this.connect(null,path),link.compat==='http' ? 1200 : 100);
+      return;
+    }
     if (!retry || this.mode !== 'auto') {
       this.log(null,'已暂停重试','在连接诊断中选择模式并应用');
       return;
@@ -143,17 +151,24 @@ class LiveScreen {
     this.retry = setTimeout(() => this.connect(canRelay ? link.remaining : null), delay);
   }
 
-  async connect(remaining=null) {
+  async connect(remaining=null, compat=null) {
     if (!this.active) return;
     const link = this.link = {opened:performance.now(), bytes:0, totalBytes:0, frames:0, painted:0,
       queue:Promise.resolve(), pending:0, last:performance.now(), route:'—',
       probed:0, sampled:0, sample:-1, ready:false, remaining:[], seenErrors:new Set()};
     this.attempt++;
     this.lastStarted = link.opened;
-    this.log(link,'读取 ICE 配置','',false,true);
     this.onState({state:'connecting', route:link.route, healthy:false});
+    if (this.link !== link) return;
     link.timer = setInterval(() => this.tick(link), 250);
     try {
+      if (compat || this.mode==='compat' || this.mode==='https') {
+        return await this.connectCompat(link,compat || (this.mode==='https'?'http':'ws'));
+      }
+      if (typeof RTCPeerConnection !== 'function' && this.mode==='auto') {
+        return this.lost(link,'当前浏览器环境未提供 RTCPeerConnection',true,true);
+      }
+      this.log(link,'读取 ICE 配置','',false,true);
       const config = await this.api('live/config', {});
       if (this.link !== link) return;
       const turns = new Map();
@@ -254,6 +269,9 @@ class LiveScreen {
       if (this.link !== link) return;
       const sdp = pc.localDescription.sdp;
       this.log(link,timedOut ? '候选收集达到时限' : '本地候选',candidateSummary(sdp));
+      if (this.mode==='auto' && !this.forced && !/^a=candidate:/m.test(sdp)) {
+        return this.lost(link,'浏览器 ICE 候选为零',true,true);
+      }
       if (link.relayOnly && !sdp.includes(' typ relay ')) {
         return this.lost(link,'浏览器未取得 '+label+' 候选');
       }
@@ -285,7 +303,100 @@ class LiveScreen {
       const detail = error.status ? 'HTTP '+error.status :
         ['NotAllowedError','NotSupportedError','InvalidStateError','OperationError','SecurityError','TypeError','SyntaxError']
           .includes(error.name) ? error.name : '超时或网络错误';
-      this.lost(link,this.stage+'失败 · '+detail);
+      this.lost(link,link.compat ? '兼容画面连接失败 · '+detail : this.stage+'失败 · '+detail);
+    }
+  }
+
+
+  async connectCompat(link, transport) {
+    link.compat = transport;
+    const secure = location.protocol === 'https:';
+    const name = link.route = transport==='ws' ? (secure?'WSS':'WS') : (secure?'HTTPS':'HTTP');
+    this.log(link,'申请兼容画面',name,false,true);
+    if (transport === 'ws' && typeof WebSocket !== 'function') {
+      return this.lost(link,'浏览器未提供 WebSocket');
+    }
+    const result = await this.api('live/connect',{transport});
+    if (this.link !== link) return;
+    link.id = result.session_id;
+    this.importTrace(link,result.diagnostics);
+    if (transport === 'http') {
+      const abort = new AbortController();
+      link.channel = {
+        readyState:'open',
+        send: text => {
+          if (text.startsWith('ack:')) link.pendingAck = text.slice(4);
+          if (text==='reset') {
+            link.requestReset = true;
+            link.pendingAck = null;
+          }
+        },
+        close: () => {
+          link.channel.readyState = 'closed';
+          abort.abort();
+        }
+      };
+      link.firstPing = performance.now();
+      this.log(link,'等待二进制差分',name,false,true);
+      return this.poll(link,abort.signal);
+    }
+    // No credential in a URL or a subprotocol. The one-use ticket is valid
+    // only together with the authenticated cookie, exact origin and lease.
+    const socket = new WebSocket((secure?'wss://':'ws://')+location.host+'/api/live/ws');
+    socket.binaryType = 'arraybuffer';
+    link.channel = {
+      get readyState() { return ['connecting','open','closing','closed'][socket.readyState]; },
+      send: text => socket.send(text),
+      close: () => socket.close()
+    };
+    link.handshake = performance.now();
+    socket.onopen = () => {
+      if (this.link !== link) return socket.close();
+      socket.send('ticket:'+result.ticket);
+      delete result.ticket;
+      this.log(link,'WebSocket 已打开','等待鉴权和首帧',false,true);
+      this.tick(link);
+    };
+    socket.onmessage = e => {
+      if (!(e.data instanceof ArrayBuffer)) return this.lost(link,'兼容通道数据格式异常');
+      this.receive(link,new Uint8Array(e.data));
+    };
+    socket.onerror = () => this.lost(link,'WebSocket 连接失败');
+    socket.onclose = () => this.lost(link,'WebSocket 已关闭');
+  }
+
+  async poll(link, signal) {
+    // One long poll at a time. The next request confirms the last successful
+    // Canvas paint. A failed request drops the entire chain and starts afresh.
+    while (this.link === link) {
+      const ping = Math.floor(performance.now());
+      const body = {session_id:link.id, ping, ack:link.pendingAck, reset:!!link.requestReset};
+      link.requestReset = false;
+      const response = await fetch('/api/live/poll',{
+        method:'POST',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',
+        headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+        body:JSON.stringify(body),signal
+      });
+      if (this.link !== link) return;
+      checkHttp(response,'live/poll');
+      if (!response.ok || response.headers.get('content-type')!=='application/octet-stream') {
+        return this.lost(link,'差分请求失败 · HTTP '+response.status);
+      }
+      const bytes = await response.arrayBuffer();
+      if (this.link !== link) return;
+      const view = new DataView(bytes);
+      let offset = 0;
+      if (!view.byteLength || view.byteLength > 96*1024*1024+4096) throw Error();
+      while (offset < view.byteLength) {
+        const length = view.getUint32(offset);
+        offset += 4;
+        if (!length || offset+length>view.byteLength) throw Error();
+        link.bytes += 4;
+        link.totalBytes += 4;
+        this.receive(link,new Uint8Array(bytes,offset,length));
+        offset += length;
+      }
+      await link.queue;
     }
   }
 
@@ -325,7 +436,7 @@ class LiveScreen {
   healthy(link) {
     const now = performance.now();
     return link?.ready && !link.reset && link.frame &&
-      link.channel.readyState === 'open' && link.pc.connectionState === 'connected' &&
+      link.channel.readyState === 'open' && (link.compat || link.pc.connectionState === 'connected') &&
       (!link.behindSince || now - link.behindSince < 1600) &&
       now - Math.min(link.probed, link.sampled) < 1600;
   }
@@ -333,14 +444,15 @@ class LiveScreen {
   valid(id) {
     const link = this.link;
     return Boolean(this.healthy(link) && link.frame.frame_id === id && link.frame.controllable &&
-      link.paintedVersion >= (link.announcedVersion || 0));
+      link.paintedVersion >= (link.announcedVersion || 0) &&
+      (link.compat !== 'http' || link.confirmedFrame === id));
   }
 
   tick(link) {
     if (this.link !== link) return;
     const now = performance.now();
     if (link.channel?.readyState === 'open') {
-      link.channel.send('ping:' + Math.floor(now));
+      if (link.compat !== 'http') link.channel.send('ping:' + Math.floor(now));
       link.firstPing ??= now;
       // Ordered frame chunks can queue ahead of a pong on a slow relay. Bytes
       // prove network progress only. They never renew capture or input validity.
@@ -357,6 +469,8 @@ class LiveScreen {
         link.delayed = true;
         this.log(link,'首帧仍未绘制',link.size ? '已收 '+link.size+' B' : '未收到图像分片',true,true);
       }
+    } else if (link.compat==='ws' && now - link.handshake > 5000) {
+      return this.lost(link,'WebSocket 握手超时');
     } else if (link.answered && now - link.answered > (link.relayOnly ? 10000 : 6000)) {
       return this.lost(link,'ICE / DataChannel 建立超时');
     } else if (now - link.opened > 34000) return this.lost(link,this.stage+'超时');
@@ -367,7 +481,7 @@ class LiveScreen {
       link.frames = link.bytes = 0;
       link.last = now;
       if (link.pc) this.route(link);
-      if (!link.frame || now - link.answered < 10000) this.readTrace(link);
+      if (!link.frame || now - (link.answered || link.firstPing) < 10000) this.readTrace(link);
     }
     const healthy = Boolean(this.healthy(link));
     if (link.frame && !healthy && link.wasHealthy) {
@@ -402,7 +516,8 @@ class LiveScreen {
         const status = JSON.parse(new TextDecoder().decode(chunk.subarray(1)));
         const now = performance.now(), sent = Number(status.pong);
         if (status.session_id !== link.id || !(now >= sent && now - sent < 1600)) return;
-        link.rtt = now - sent;
+        link.rtt = Math.max(0,now - sent - (link.compat==='http' ? status.wait_ms || 0 : 0));
+        link.confirmedFrame = status.ack;
         if (!link.probed) this.log(link,'收到通道探测响应','RTT '+Math.round(link.rtt)+' ms');
         link.probed = sent;
         if (status.healthy && status.sample > link.sample) {

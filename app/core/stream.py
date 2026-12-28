@@ -1,4 +1,4 @@
-"""One ordered binary WebRTC data channel for the current exclusive owner."""
+"""One capture and control state machine for all ordered binary transports."""
 
 import asyncio
 import json
@@ -106,32 +106,16 @@ class CaptureWorker:
         return self.device, focus, patches, pointer, full
 
 
-class LiveStream:
-    def __init__(self, bridge, owner, ice_servers, policy):
+class ScreenStream:
+    connect_timeout = 8
+
+    def __init__(self, bridge, owner):
         self.bridge, self.owner = bridge, owner
         self.trace = owner.ice_trace = IceTrace()
-        self.policy = policy
-        self.reservation = None
-        self.transport = (
-            turn_transport(ice_servers[0]["urls"]) if policy == "relay" else None
-        )
-        paths = [
-            turn_transport(s["urls"]).upper()
-            if s["urls"].startswith("turn")
-            else "STUN"
-            for s in ice_servers
-        ]
-        self.trace.add("收到信令", f"策略 {policy} · {' / '.join(paths) or 'host'}")
         self.loop = asyncio.get_running_loop()
         self.id = secrets.token_urlsafe(16)
-        self.pc = RTCPeerConnection(
-            RTCConfiguration(
-                iceServers=[RTCIceServer(**s) for s in ice_servers],
-                iceTransportPolicy=RTCIceTransportPolicy(policy),
-                alwaysNegotiateDataChannels=policy == "relay",
-            )
-        )
-        self.channel = None
+        self.reservation = None
+        self.buffered_bytes = 0
         self.frame = None
         self.window_id = None
         self.tree_until = 0
@@ -140,14 +124,16 @@ class LiveStream:
         self.reset = True
         self.closed = False
         self.sequence = self.polls = 0
-        self._check_snapshot = None
         self.started = time.monotonic()
         self.task = self.loop.create_task(self._watch())
         self.capture_task = None
-        self.pc.on("datachannel", self._open)
-        self.pc.on("connectionstatechange", self._connection)
-        self.pc.on("icegatheringstatechange", self._gathering)
-        self.pc.on("iceconnectionstatechange", self._ice)
+
+    def start_capture(self):
+        self.pinged = time.monotonic()
+        self.capture_task = self.loop.create_task(self._pump())
+
+    def _trace_checks(self):
+        pass
 
     def owns(self):
         b = self.bridge
@@ -164,8 +150,7 @@ class LiveStream:
             self.owns()
             and not self.reset
             and self.frame is not None
-            and self.pc.connectionState == "connected"
-            and self.channel.readyState == "open"
+            and self._is_open()
             and now - min(self.sampled, self.pinged) < FRESH
         )
 
@@ -217,6 +202,205 @@ class LiveStream:
             "window_id": window,
             "seconds": deadline - self.bridge.now(),
         }
+
+    def _control(self, data, *, wait_ms=0):
+        # No input commands are accepted over the picture channel.
+        if not self.owns() or not isinstance(data, str) or len(data) > 128:
+            raise ValueError("invalid_stream_control")
+        if data == "reset":
+            self.reset = True
+            self.sampled = float("-inf")
+            self.ack = None
+        elif data.startswith("ack:"):
+            if self.frame and data[4:] == self.frame.id:
+                self.ack = self.frame.id
+                self.trace.add("收到画面确认", once=True)
+        elif data.startswith("ping:") and data[5:].isascii() and data[5:].isdecimal():
+            self.pinged = time.monotonic()
+            self.trace.add("收到通道探测", once=True)
+            return (
+                b"\0"
+                + json.dumps(
+                    {
+                        "pong": data[5:],
+                        "sample": self.polls,
+                        "healthy": self.healthy(),
+                        "session_id": self.id,
+                        "frame_id": self.frame.id if self.frame else None,
+                        "wait_ms": wait_ms,
+                        "ack": self.ack,
+                    },
+                    separators=(",", ":"),
+                ).encode()
+            )
+        else:
+            raise ValueError("invalid_stream_control")
+        return None
+
+    async def _watch(self):
+        check_at = 0
+        while self.owns():
+            await asyncio.sleep(0.2)
+            if self.capture_task is None and time.monotonic() >= check_at:
+                self._trace_checks()
+                check_at = time.monotonic() + 1
+            limit = (
+                self.pinged + 8
+                if self.capture_task
+                else self.started + self.connect_timeout
+            )
+            if time.monotonic() > limit:
+                self.trace.add(
+                    "通道探测超时" if self.capture_task else "画面通道未建立",
+                    "8 s" if self.capture_task else f"{self.connect_timeout} s",
+                    error=True,
+                )
+                break
+        if not self.closed:
+            await self.close()
+
+    def stop(self):
+        # May be called from a synchronous API worker during emergency stop.
+        if not self.closed:
+            self.closed = True
+            self.loop.call_soon_threadsafe(lambda: self.loop.create_task(self.close()))
+
+    async def close(self):
+        self.closed = True
+        if self.bridge.live is self:
+            self.bridge.live = None
+        if self.capture_task and self.capture_task is not asyncio.current_task():
+            self.capture_task.cancel()
+            await asyncio.gather(self.capture_task, return_exceptions=True)
+        await self._close_transport()
+
+    async def _pump(self):
+        pool = ThreadPoolExecutor(1, "DXGI")
+        worker = CaptureWorker(self.bridge.adapter, self.bridge.capture_factory)
+        try:
+            while self.owns():
+                started = time.monotonic()
+                reset, self.reset = self.reset, False
+                try:
+                    sample = await self.loop.run_in_executor(pool, worker.poll, reset)
+                    if time.monotonic() - started >= FRESH:
+                        raise RuntimeError("Capture stalled")
+                except (OSError, RuntimeError, ValueError):
+                    self.trace.add(
+                        "桌面捕获异常", "正在重建采集器", error=True, once=True
+                    )
+                    self.sampled = float("-inf")
+                    self.reset = True
+                    self.ack = None
+                    await asyncio.sleep(0.4)
+                    continue
+                if self.reset or not self.owns():
+                    continue
+                device, focus, patches, pointer, full = sample
+                self.trace.add("桌面捕获成功", once=True)
+                self.polls += 1
+                self.sampled = time.monotonic()
+                previous = self.frame
+                changed_focus = not previous or focus != previous.focus
+                screen = device["screen"]
+                if changed_focus or patches:
+                    if changed_focus or reset or not previous.matches(device):
+                        self.window_id = secrets.token_urlsafe(12)
+                        self.tree_until = 0
+                    self.sequence += 1
+                    # A new version invalidates coordinates before encoding starts.
+                    self.frame = Frame(
+                        screen,
+                        screen,
+                        screen["width"],
+                        screen["height"],
+                        _layout(device),
+                        b"",
+                        "live",
+                        focus,
+                        b"",
+                        previous.tree
+                        if self.tree_until and previous
+                        else {"nodes": []},
+                    )
+                    self.frame.id = f"{self.id}.{self.sequence}"
+                    self.ack = None
+                if patches or changed_focus or pointer:
+                    header = {
+                        "session_id": self.id,
+                        "frame_id": self.frame.id,
+                        "base_frame_id": None if full else previous.id,
+                        "window_id": self.window_id,
+                        "controllable": bool(focus),
+                        "screen": screen,
+                        "encoding": "png",
+                        "regions": [],
+                        "kind": "frame" if (patches or changed_focus) else "pointer",
+                    }
+                    data = await self.loop.run_in_executor(
+                        pool, encode, header, patches, pointer
+                    )
+                    if self.sequence == 1 and full:
+                        self.trace.add("首帧已编码", f"{len(data)} B")
+                    await self._send(data)
+                    if self.sequence == 1 and full and self.owns() and not self.reset:
+                        self.trace.add(
+                            "首帧已提交到通道", f"队列 {self.buffered_bytes} B"
+                        )
+                    interval = 0.12 if len(data) > 256000 else 1 / 30
+                else:
+                    interval = 1 / 30
+                await asyncio.sleep(max(0, interval - (time.monotonic() - started)))
+        except Exception as exc:  # noqa: BLE001 - fail closed at the capture task boundary
+            # Never log SDP, window text, pixels or user input.
+            self.trace.add("画面发送中断", error=True)
+            self.bridge.log("stream", "error", reason=type(exc).__name__)
+            self.stop()
+        finally:
+            pool.submit(worker.close)
+            pool.shutdown(wait=False)
+
+
+class LiveStream(ScreenStream):
+    connect_timeout = 24
+
+    def __init__(self, bridge, owner, ice_servers, policy):
+        super().__init__(bridge, owner)
+        self._check_snapshot = None
+        self.policy = policy
+        self.reservation = None
+        self.transport = (
+            turn_transport(ice_servers[0]["urls"]) if policy == "relay" else None
+        )
+        paths = [
+            turn_transport(s["urls"]).upper()
+            if s["urls"].startswith("turn")
+            else "STUN"
+            for s in ice_servers
+        ]
+        self.trace.add("收到信令", f"策略 {policy} · {' / '.join(paths) or 'host'}")
+        self.pc = RTCPeerConnection(
+            RTCConfiguration(
+                iceServers=[RTCIceServer(**s) for s in ice_servers],
+                iceTransportPolicy=RTCIceTransportPolicy(policy),
+                alwaysNegotiateDataChannels=policy == "relay",
+            )
+        )
+        self.channel = None
+        self.pc.on("datachannel", self._open)
+        self.pc.on("connectionstatechange", self._connection)
+        self.pc.on("icegatheringstatechange", self._gathering)
+        self.pc.on("iceconnectionstatechange", self._ice)
+
+    def _is_open(self):
+        return bool(
+            self.pc.connectionState == "connected"
+            and self.channel
+            and self.channel.readyState == "open"
+        )
+
+    async def _close_transport(self):
+        await self.pc.close()
 
     async def prepare(self):
         # Reserve one allocation before a multi-interface browser can use the
@@ -359,70 +543,16 @@ class LiveStream:
         self.pinged = time.monotonic()
         channel.on("close", self.stop)
         channel.on("message", self._receive)
-        self.capture_task = self.loop.create_task(self._pump())
+        self.start_capture()
 
     def _receive(self, data):
-        # Only acknowledgements, resync and liveness probes. Input is HTTPS only.
-        if not self.owns() or not isinstance(data, str) or len(data) > 128:
+        try:
+            reply = self._control(data)
+        except ValueError:
             self.stop()
             return
-        if data == "reset":
-            self.reset = True
-            self.sampled = float("-inf")
-            self.ack = None
-        elif data.startswith("ack:") and self.frame and data[4:] == self.frame.id:
-            self.ack = self.frame.id
-            self.trace.add("收到画面确认", once=True)
-        elif data.startswith("ping:") and data[5:].isdecimal():
-            self.pinged = time.monotonic()
-            self.trace.add("收到通道探测", once=True)
-            if self.channel.bufferedAmount < 262144:
-                self.channel.send(
-                    b"\0"
-                    + json.dumps(
-                        {
-                            "pong": data[5:],
-                            "sample": self.polls,
-                            "healthy": self.healthy(),
-                            "session_id": self.id,
-                            "frame_id": self.frame.id if self.frame else None,
-                        },
-                        separators=(",", ":"),
-                    ).encode()
-                )
-
-    async def _watch(self):
-        check_at = 0
-        while self.owns():
-            await asyncio.sleep(0.2)
-            if not self.channel and time.monotonic() >= check_at:
-                self._trace_checks()
-                check_at = time.monotonic() + 1
-            limit = self.pinged + 8 if self.channel else self.started + 24
-            if time.monotonic() > limit:
-                self.trace.add(
-                    "通道探测超时" if self.channel else "DataChannel 未建立",
-                    "8 s" if self.channel else "24 s",
-                    error=True,
-                )
-                break
-        if not self.closed:
-            await self.close()
-
-    def stop(self):
-        # May be called from a synchronous API worker during emergency stop.
-        if not self.closed:
-            self.closed = True
-            self.loop.call_soon_threadsafe(lambda: self.loop.create_task(self.close()))
-
-    async def close(self):
-        self.closed = True
-        if self.bridge.live is self:
-            self.bridge.live = None
-        if self.capture_task and self.capture_task is not asyncio.current_task():
-            self.capture_task.cancel()
-            await asyncio.gather(self.capture_task, return_exceptions=True)
-        await self.pc.close()
+        if reply and self.channel.bufferedAmount < 262144:
+            self.channel.send(reply)
 
     async def _send(self, data):
         for pos in range(0, len(data), CHUNK):
@@ -435,89 +565,4 @@ class LiveStream:
             end = pos + CHUNK
             flags = (1 if not pos else 0) | (2 if end >= len(data) else 0)
             self.channel.send(bytes([flags | 4]) + data[pos:end])
-
-    async def _pump(self):
-        pool = ThreadPoolExecutor(1, "DXGI")
-        worker = CaptureWorker(self.bridge.adapter, self.bridge.capture_factory)
-        try:
-            while self.owns():
-                started = time.monotonic()
-                reset, self.reset = self.reset, False
-                try:
-                    sample = await self.loop.run_in_executor(pool, worker.poll, reset)
-                    if time.monotonic() - started >= FRESH:
-                        raise RuntimeError("Capture stalled")
-                except (OSError, RuntimeError, ValueError):
-                    self.trace.add(
-                        "桌面捕获异常", "正在重建采集器", error=True, once=True
-                    )
-                    self.sampled = float("-inf")
-                    self.reset = True
-                    self.ack = None
-                    await asyncio.sleep(0.4)
-                    continue
-                if self.reset or not self.owns():
-                    continue
-                device, focus, patches, pointer, full = sample
-                self.trace.add("桌面捕获成功", once=True)
-                self.polls += 1
-                self.sampled = time.monotonic()
-                previous = self.frame
-                changed_focus = not previous or focus != previous.focus
-                screen = device["screen"]
-                if changed_focus or patches:
-                    if changed_focus or reset or not previous.matches(device):
-                        self.window_id = secrets.token_urlsafe(12)
-                        self.tree_until = 0
-                    self.sequence += 1
-                    # A new version invalidates coordinates before encoding starts.
-                    self.frame = Frame(
-                        screen,
-                        screen,
-                        screen["width"],
-                        screen["height"],
-                        _layout(device),
-                        b"",
-                        "live",
-                        focus,
-                        b"",
-                        previous.tree
-                        if self.tree_until and previous
-                        else {"nodes": []},
-                    )
-                    self.frame.id = f"{self.id}.{self.sequence}"
-                    self.ack = None
-                if patches or changed_focus or pointer:
-                    header = {
-                        "session_id": self.id,
-                        "frame_id": self.frame.id,
-                        "base_frame_id": None if full else previous.id,
-                        "window_id": self.window_id,
-                        "controllable": bool(focus),
-                        "screen": screen,
-                        "encoding": "png",
-                        "regions": [],
-                        "kind": "frame" if (patches or changed_focus) else "pointer",
-                    }
-                    data = await self.loop.run_in_executor(
-                        pool, encode, header, patches, pointer
-                    )
-                    if self.sequence == 1 and full:
-                        self.trace.add("首帧已编码", f"{len(data)} B")
-                    await self._send(data)
-                    if self.sequence == 1 and full and self.owns() and not self.reset:
-                        self.trace.add(
-                            "首帧已提交到通道", f"队列 {self.channel.bufferedAmount} B"
-                        )
-                    interval = 0.12 if len(data) > 256000 else 1 / 30
-                else:
-                    interval = 1 / 30
-                await asyncio.sleep(max(0, interval - (time.monotonic() - started)))
-        except Exception as exc:  # noqa: BLE001 - fail closed at the capture task boundary
-            # Never log SDP, window text, pixels or user input.
-            self.trace.add("画面发送中断", error=True)
-            self.bridge.log("stream", "error", reason=type(exc).__name__)
-            self.stop()
-        finally:
-            pool.submit(worker.close)
-            pool.shutdown(wait=False)
+        self.buffered_bytes = self.channel.bufferedAmount
