@@ -199,3 +199,20 @@ def test_focused_child_can_change_before_but_not_during_relocation(adapter, targ
     with pytest.raises(ValueError, match="element_changed"):
         adapter.element(FOCUS, row, "set_value", "blocked")
     pattern.SetValue.assert_called_once_with("hello")
+
+
+def test_observed_popup_still_needs_both_uia_and_physical_hit(adapter, target):
+    _, row, client, pattern = target
+    adapter._user.GetAncestor.return_value = 99
+    final = Mock(return_value=True)
+    final.verifies_hit = True
+    adapter.element(FOCUS, row, "set_value", "hello", final)
+    final.assert_called_once()
+    pattern.SetValue.assert_called_once_with("hello")
+    final.return_value = False
+    with pytest.raises(ValueError, match="element_changed"):
+        adapter.element(FOCUS, row, "set_value", "blocked", final)
+    client.ControlViewWalker.GetParentElement.return_value = None
+    with pytest.raises(ValueError, match="element_occluded"):
+        adapter.element(FOCUS, row, "set_value", "blocked", final)
+    pattern.SetValue.assert_called_once_with("hello")

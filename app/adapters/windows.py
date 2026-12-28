@@ -13,6 +13,7 @@ from typing import NamedTuple
 from mss import MSS
 from PIL import Image
 
+from app.adapters import hits
 from app.adapters.automation import Automation
 
 _ENUM_PROC = getattr(ct, "WINFUNCTYPE", ct.CFUNCTYPE)(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -26,6 +27,8 @@ _WS_EX_APPWINDOW = 0x40000
 _WS_EX_NOACTIVATE = 0x08000000
 _GA_ROOT = 2
 _GW_OWNER = 4
+_GUI_INMOVESIZE = 0x0002
+_GUI_MENU_FLAGS = 0x0004 | 0x0008 | 0x0010
 _EXTENDED, _KEYUP, _UNICODE = 1, 2, 4
 _EXTENDED_KEYS = {
     "insert",
@@ -187,6 +190,10 @@ class WindowsAdapter(Automation):
         user.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, wt.INT]
         user.WindowFromPhysicalPoint.argtypes = [wt.POINT]
         user.WindowFromPhysicalPoint.restype = wt.HWND
+        user.GetTopWindow.argtypes = [wt.HWND]
+        user.GetTopWindow.restype = wt.HWND
+        user.GetClassLongW.argtypes = [wt.HWND, wt.INT]
+        user.GetClassLongW.restype = wt.DWORD
         user.EnumWindows.argtypes = [_ENUM_PROC, wt.LPARAM]
         user.GetAncestor.argtypes = [wt.HWND, wt.UINT]
         user.GetAncestor.restype = wt.HWND
@@ -340,6 +347,29 @@ class WindowsAdapter(Automation):
         except OSError:
             return None
         return super().keyboard_focus(focus)
+
+    def hit_snapshot(self) -> hits.HitSnapshot:
+        """Record dispatch identities without window titles or UIA tree reads."""
+        with self._physical_pixels():
+            previous = getattr(self, "_last_hits", None)
+            observed = hits.observe(self._user, self._dwm_attribute, previous)
+            self._last_hits = observed
+            return observed
+
+    def verify_hit(self, snapshot: hits.HitSnapshot, x: int, y: int) -> bool:
+        """Before pressing a button, reject unrelated mouse capture and resize."""
+        with self._physical_pixels():
+            self._validate_point(x, y)
+            info = _GUIThreadInfo(cbSize=ct.sizeof(_GUIThreadInfo))
+            if not self._user.GetGUIThreadInfo(0, ct.byref(info)):
+                raise ValueError("window_changed")
+            # Ordinary capture redirects input irrespective of the pointer.
+            # A menu loop may itself hold capture for the visible popup.
+            if (info.flags & _GUI_INMOVESIZE) or (
+                info.hwndCapture and not info.flags & _GUI_MENU_FLAGS
+            ):
+                raise ValueError("target_occluded")
+            return hits.verify(self._user, snapshot, x, y)
 
     def target_visible(self, focus: WindowFocus, x: int, y: int) -> bool:
         """Check a physical hit without moving the pointer or activating a window."""

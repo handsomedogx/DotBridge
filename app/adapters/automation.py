@@ -376,7 +376,11 @@ class Automation:
             or not item.CurrentIsEnabled
         ):
             raise ValueError("element_changed")
-        if not self.target_visible(focus, x, y):
+        # The live guard verifies the actual observed leaf and its ancestor
+        # chain, which may be a separately hosted popup inside the focus rect.
+        # Standalone callers without this guarantee retain the foreground test.
+        checks_hit = getattr(final_check, "verifies_hit", False) is True
+        if not checks_hit and not self.target_visible(focus, x, y):
             raise ValueError("element_occluded")
         if final_check is not None and final_check() is False:
             raise ValueError("element_changed")
