@@ -4,24 +4,52 @@ import time
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from starlette.concurrency import run_in_threadpool
 
-from app.api.models import Action, ActionReference, Body, Execution, Login, Snapshot
+from app.api.models import (
+    Action,
+    ActionReference,
+    Body,
+    Execution,
+    Login,
+    Offer,
+    RelayCancel,
+    RelayRequest,
+    ScreenPoll,
+    Snapshot,
+    StreamConnect,
+    TreeRequest,
+)
+from app.api.origin import bind_origin
+from app.core.adaptive import PROFILES
+from app.core.cloudflare_turn import TurnIssueError, resolve_turn
+from app.core.compat import PollStream, SocketStream
+from app.core.config import turn_transport
 from app.core.control import Bridge, Session
 from app.core.execution import perform
+from app.core.stream import LiveStream
 
 
-def routes(bridge: Bridge):
+def routes(bridge: Bridge, public_origin=None):
     router = APIRouter(prefix="/api")
     gate = asyncio.Lock()
+    issue_gate = asyncio.Lock()
 
-    def verify(request: Request):
+    def verify(request: Request | WebSocket):
         bridge.expire()
         session = bridge.sessions.get(request.cookies.get(request.state.cookie))
         if not session or session.origin != request.state.origin:
             raise HTTPException(401, "login_required")
-        if request.method == "POST":
+        if request.scope.get("method") == "POST":
             token = request.headers.get("x-csrf-token", "")
             if not secrets.compare_digest(token.encode(), session.csrf.encode()):
                 raise HTTPException(403, "csrf")
@@ -64,15 +92,21 @@ def routes(bridge: Bridge):
 
     @router.get("/status")
     def status(session: Current):
+        live = bridge.live
+        current = None
+        if bridge.owner is session:
+            if live and live.healthy() and live.ack:
+                current = live.ack
+            elif bridge.frame and bridge.now() < bridge.frame_until:
+                current = bridge.frame.id
         return {
             "device": bridge.adapter.device(),
+            "adaptive": True,
+            "sync_protocol": 1,
+            "profiles": PROFILES,
             "csrf": session.csrf,
             "control": bridge.lease(session),
-            "frame_id": bridge.frame.id
-            if bridge.owner is session
-            and bridge.frame
-            and bridge.now() < bridge.frame_until
-            else None,
+            "frame_id": current,
         }
 
     @router.get("/logs")
@@ -118,11 +152,234 @@ def routes(bridge: Bridge):
         async with gate:
             verify(request)
 
+    @router.post("/live/config", dependencies=[Depends(check_access)])
+    async def config(request: Request, body: Body):
+        failure = None
+        async with issue_gate:
+            async with gate:
+                session = verify(request)
+                bridge.require_owner(session)
+                settings = session.turn_settings or bridge.config
+            if bridge.config.cf_turn_key_id and (
+                settings.cf_turn_key_id or settings.turn_expires_at <= time.time() + 60
+            ):
+                try:
+                    # Remote HTTPS must not hold the control or emergency-stop gate.
+                    settings = await run_in_threadpool(resolve_turn, bridge.config)
+                except TurnIssueError as exc:
+                    settings, failure = bridge.config, str(exc)
+            async with gate:
+                if verify(request) is not session:
+                    raise HTTPException(401, "login_required")
+                bridge.require_owner(session)
+                if bridge.config.cf_turn_key_id:
+                    session.turn_settings = None if failure else settings
+        servers = settings.ice_servers()
+        return {
+            "iceServers": servers,
+            "turnError": failure,
+            "iceTransportPolicy": bridge.config.ice_policy,
+            "turnExpiresAt": settings.turn_expires_at or None,
+            "prepareRelay": True,
+            "turnTransports": [
+                turn_transport(s["urls"])
+                for s in servers
+                if s["urls"].startswith("turn")
+            ],
+        }
+
+    @router.get("/live/diagnostics")
+    async def diagnostics(session: Current):
+        bridge.require_owner(session)
+        return (
+            session.ice_trace.payload()
+            if session.ice_trace
+            else {"ref": None, "events": []}
+        )
+
+    def install_stream(session, stream):
+        if bridge.live:
+            bridge.live.stop()
+        bridge.frame = None
+        session.streaming = True
+        bridge.live = stream
+        return stream
+
+    def replace_stream(session, servers, policy):
+        return install_stream(session, LiveStream(bridge, session, servers, policy))
+
+    @router.post("/live/connect")
+    async def connect(session: Current, body: StreamConnect):
+        bridge.require_owner(session)
+        if bridge.active:
+            raise HTTPException(409, "in_progress")
+        cls = SocketStream if body.transport == "ws" else PollStream
+        stream = install_stream(session, cls(bridge, session))
+        stream.configure(body)
+        result = {"session_id": stream.id, "diagnostics": stream.trace.payload()}
+        if isinstance(stream, SocketStream):
+            result["ticket"] = stream.ticket
+        return result
+
+    @router.websocket("/live/ws")
+    async def socket_channel(socket: WebSocket):
+        # Upgrade requests bypass HTTP middleware. Cookies, origin, exclusive
+        # lease and a single-use ticket from the CSRF-protected POST are required.
+        attached = False
+        try:
+            bind_origin(socket, bridge.config.port, public_origin)
+            async with gate:
+                session = verify(socket)
+                bridge.require_owner(session)
+                stream = bridge.live
+                if (
+                    not isinstance(stream, SocketStream)
+                    or not stream.owns()
+                    or not stream.ticket
+                ):
+                    raise HTTPException(409, "stale_frame")
+            await socket.accept()
+            message = await asyncio.wait_for(socket.receive(), 4)
+            async with gate:
+                bridge.require_owner(session)
+                if verify(socket) is not session or not stream.attach(
+                    socket, message.get("text")
+                ):
+                    raise HTTPException(403, "ticket")
+                attached = True
+            await stream.receive()
+        except (HTTPException, TimeoutError, ValueError, WebSocketDisconnect, OSError):
+            if not attached and socket.client_state.name != "DISCONNECTED":
+                await socket.close(code=1008)
+        finally:
+            if attached:
+                stream.stop()
+
+    @router.post("/live/poll", dependencies=[Depends(check_access)])
+    async def poll(request: Request, body: ScreenPoll):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            stream = bridge.live
+            if (
+                not isinstance(stream, PollStream)
+                or stream.id != body.session_id
+                or not stream.owns()
+            ):
+                raise HTTPException(409, "stale_frame")
+        # A waiting poll never holds the input/emergency-stop gate.
+        data = await stream.poll(body)
+        async with gate:
+            bridge.require_owner(session)
+            if not stream.owns():
+                raise HTTPException(409, "stale_frame")
+        return Response(
+            data,
+            media_type="application/octet-stream",
+            headers={"X-Accel-Buffering": "no"},
+        )
+
+    @router.post("/live/prepare", dependencies=[Depends(check_access)])
+    async def prepare(request: Request, model: RelayRequest):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            if bridge.active:
+                raise HTTPException(409, "in_progress")
+            try:
+                servers, policy = (session.turn_settings or bridge.config).ice_plan(
+                    "relay", model.transport
+                )
+            except ValueError:
+                raise HTTPException(409, "turn_unavailable") from None
+            stream = replace_stream(session, servers, policy)
+        try:
+            return await stream.prepare()
+        except BaseException:
+            stream.stop()
+            raise
+
+    @router.post("/live/cancel")
+    async def cancel(model: RelayCancel, session: Current):
+        bridge.require_owner(session)
+        stream = bridge.live
+        if (
+            stream
+            and stream.owner is session
+            and stream.reservation == model.reservation
+        ):
+            stream.stop()
+        return {"status": "ok"}
+
+    @router.post("/live/offer", dependencies=[Depends(check_access)])
+    async def offer(request: Request, model: Offer):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            if bridge.active:
+                raise HTTPException(409, "in_progress")
+            try:
+                ice_servers, policy = (session.turn_settings or bridge.config).ice_plan(
+                    model.route, model.transport
+                )
+            except ValueError:
+                raise HTTPException(409, "turn_unavailable") from None
+            if model.reservation:
+                stream = bridge.live
+                if (
+                    not stream
+                    or not stream.owns()
+                    or stream.owner is not session
+                    or stream.reservation != model.reservation
+                    or stream.transport != model.transport
+                ):
+                    raise HTTPException(409, "stale_reservation")
+                stream.reservation = None
+            else:
+                stream = replace_stream(session, ice_servers, policy)
+            stream.configure(model)
+        # Slow ICE gathering never blocks emergency stop.
+        try:
+            return await stream.negotiate(model.sdp)
+        except BaseException:
+            stream.stop()
+            raise
+
+    @router.post("/tree", dependencies=[Depends(check_access)])
+    async def tree(request: Request, model: TreeRequest):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            stream = bridge.live
+            if not stream:
+                raise HTTPException(409, "stale_frame")
+        result = await run_in_threadpool(stream.read_tree, model.frame_id)
+        async with gate:
+            bridge.require_owner(session)
+            if not stream.healthy() or result["window_id"] != stream.window_id:
+                raise HTTPException(409, "stale_frame")
+            bridge.renew(session)
+            return {**result, "control": bridge.lease(session)}
+
     @router.post("/execute", dependencies=[Depends(check_access)])
     async def execute(command: Execution, request: Request):
         started = time.perf_counter()
+        # HTTPS input can beat the ACK sent on a separate ordered channel.
+        # Wait only for the original observation, before reserving any input.
+        # The emergency stop and the confirming HTTPS poll need this gate too.
         async with gate:
             session = verify(request)
+            stream = (
+                bridge.live if session.streaming and bridge.owner is session else None
+            )
+            if bridge.active or command.action_id in bridge.used:
+                stream = None
+        if stream:
+            await stream.wait_for_observation(command.frame_id)
+        async with gate:
+            session = verify(request)
+            if session.streaming:
+                command.refresh = False
             try:
                 source = await run_in_threadpool(
                     bridge.reserve, session, command, command.actions[0]
@@ -135,7 +392,8 @@ def routes(bridge: Bridge):
                     reason=exc.detail,
                 )
                 raise
-            # Consume the source frame once, even if the browser loses the reply.
+            # V4 one-shot images are consumed. A live observation is rechecked
+            # against the current target on the input thread before each step.
             bridge.active = command.action_id
             bridge.frame = None
             saved = session.receipts[command.action_id]
@@ -172,6 +430,9 @@ def routes(bridge: Bridge):
                 )
                 if result["frame"]:
                     saved["frame_id"] = result["frame"]["frame_id"]
+                for field in ("target", "change"):
+                    if field in result:
+                        saved[field] = result[field]
             bridge.log(
                 command.actions[0].type if len(command.actions) == 1 else "batch",
                 {"sent": "ok", "paused": "paused"}.get(saved["status"], "error"),

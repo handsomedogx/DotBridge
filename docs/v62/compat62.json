@@ -1,0 +1,78 @@
+{
+  "utc": "2026-12-28T06:30:20.872702+00:00",
+  "generated_pixels_only": true,
+  "cloudflare": false,
+  "proxy": false,
+  "quick": false,
+  "runs": [
+    {
+      "case": "compat",
+      "stage": "passed",
+      "requests": {
+        "connects": 2,
+        "last_connect_status": 200,
+        "ws": 1,
+        "binary_ws": 121,
+        "poll": 22,
+        "binary_poll": 22
+      },
+      "route": "WS",
+      "first_ms": 146,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 2890,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1012,
+      "still_wire_bytes": 1876,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 13,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stale_ms": 1808,
+      "paused_live_pong_and_409": true,
+      "reconnected_route": "HTTP",
+      "recovered_full_clicks": 1,
+      "stopped": true,
+      "unexpected_requests": 0
+    },
+    {
+      "case": "https",
+      "stage": "passed",
+      "requests": {
+        "connects": 2,
+        "last_connect_status": 200,
+        "poll": 79,
+        "binary_poll": 79
+      },
+      "route": "HTTP",
+      "first_ms": 93,
+      "first_image_bytes": 83268,
+      "first_encoding": "webp",
+      "lossless_ms": 2987,
+      "through_lossless_bytes": 521801,
+      "size": [
+        1920,
+        1080
+      ],
+      "still_ms": 1007,
+      "still_wire_bytes": 950,
+      "still_image_bytes": 0,
+      "still_versions": 0,
+      "still_polls": 13,
+      "patch_png_bytes": 1557,
+      "old_rejected_409": true,
+      "stale_ms": 1492,
+      "paused_live_pong_and_409": true,
+      "reconnected_route": "HTTP",
+      "recovered_full_clicks": 1,
+      "stopped": true,
+      "unexpected_requests": 0
+    }
+  ],
+  "edge": "159.0.4402.78"
+}

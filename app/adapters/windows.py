@@ -7,16 +7,19 @@ import string
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
+from contextvars import ContextVar
 from ctypes import wintypes as wt
 from typing import NamedTuple
 
 from mss import MSS
 from PIL import Image
 
+from app.adapters import hits
 from app.adapters.automation import Automation
 
 _ENUM_PROC = getattr(ct, "WINFUNCTYPE", ct.CFUNCTYPE)(wt.BOOL, wt.HWND, wt.LPARAM)
 _BUTTONS = {"left": (0x02, 0x04), "right": (0x08, 0x10), "middle": (0x20, 0x40)}
+_pointer_check = ContextVar("pointer_check", default=None)
 _WHEELS = {"vertical": 0x0800, "horizontal": 0x1000}
 _WHEEL_DELTA = 120
 _CF_UNICODETEXT = 13
@@ -24,6 +27,10 @@ _MAX_CLIPBOARD_UNITS = 65536
 _WS_EX_TOOLWINDOW = 0x80
 _WS_EX_APPWINDOW = 0x40000
 _WS_EX_NOACTIVATE = 0x08000000
+_GA_ROOT = 2
+_GW_OWNER = 4
+_GUI_INMOVESIZE = 0x0002
+_GUI_MENU_FLAGS = 0x0004 | 0x0008 | 0x0010
 _EXTENDED, _KEYUP, _UNICODE = 1, 2, 4
 _EXTENDED_KEYS = {
     "insert",
@@ -182,6 +189,13 @@ class WindowsAdapter(Automation):
         user.GetWindowThreadProcessId.restype = wt.DWORD
         user.GetGUIThreadInfo.argtypes = [wt.DWORD, ct.POINTER(_GUIThreadInfo)]
         user.GetWindowRect.argtypes = [wt.HWND, wt.LPRECT]
+        user.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, wt.INT]
+        user.WindowFromPhysicalPoint.argtypes = [wt.POINT]
+        user.WindowFromPhysicalPoint.restype = wt.HWND
+        user.GetTopWindow.argtypes = [wt.HWND]
+        user.GetTopWindow.restype = wt.HWND
+        user.GetClassLongW.argtypes = [wt.HWND, wt.INT]
+        user.GetClassLongW.restype = wt.DWORD
         user.EnumWindows.argtypes = [_ENUM_PROC, wt.LPARAM]
         user.GetAncestor.argtypes = [wt.HWND, wt.UINT]
         user.GetAncestor.restype = wt.HWND
@@ -307,6 +321,89 @@ class WindowsAdapter(Automation):
         if not self._user.MonitorFromPoint(wt.POINT(x, y), 0):
             raise ValueError("Point outside active displays")
 
+    def keyboard_focus(self, focus: WindowFocus) -> tuple | None:
+        """A real native edit has its own HWND. Virtual controls need UIA."""
+        if not focus or self.focus() != focus:
+            return None
+        api = self._user
+        try:
+            identity = self._window_identity(focus.child)
+            if not identity:
+                return None
+            thread, name = identity
+            if name.lower() in {
+                "edit",
+                "richedit",
+                "richedit20a",
+                "richedit20w",
+                "richedit50w",
+            }:
+                if (
+                    api.GetAncestor(focus.child, _GA_ROOT) != focus.hwnd
+                    or not api.IsWindowEnabled(focus.child)
+                    or not api.IsWindowVisible(focus.child)
+                    or self.focus() != focus
+                ):
+                    return None
+                return "native", focus.hwnd, focus.pid, focus.child, thread, name
+        except OSError:
+            return None
+        return super().keyboard_focus(focus)
+
+    def hit_snapshot(self) -> hits.HitSnapshot:
+        """Record dispatch identities without window titles or UIA tree reads."""
+        with self._physical_pixels():
+            previous = getattr(self, "_last_hits", None)
+            observed = hits.observe(self._user, self._dwm_attribute, previous)
+            self._last_hits = observed
+            return observed
+
+    def verify_hit(self, snapshot: hits.HitSnapshot, x: int, y: int) -> bool:
+        """Before pressing a button, reject unrelated mouse capture and resize."""
+        with self._physical_pixels():
+            self._validate_point(x, y)
+            info = _GUIThreadInfo(cbSize=ct.sizeof(_GUIThreadInfo))
+            if not self._user.GetGUIThreadInfo(0, ct.byref(info)):
+                raise ValueError("window_changed")
+            # Ordinary capture redirects input irrespective of the pointer.
+            # A menu loop may itself hold capture for the visible popup.
+            if (info.flags & _GUI_INMOVESIZE) or (
+                info.hwndCapture and not info.flags & _GUI_MENU_FLAGS
+            ):
+                raise ValueError("target_occluded")
+            return hits.verify(self._user, snapshot, x, y)
+
+    def target_visible(self, focus: WindowFocus, x: int, y: int) -> bool:
+        """Check a physical hit without moving the pointer or activating a window."""
+        if not focus or self.focus() != focus:
+            return False
+        user = self._user
+        with self._physical_pixels():
+            try:
+                self._validate_point(x, y)
+            except ValueError:
+                return False
+            hit = user.WindowFromPhysicalPoint(wt.POINT(x, y))
+            if (
+                not hit
+                or not user.IsWindowVisible(hit)
+                or not user.IsWindowEnabled(hit)
+            ):
+                return False
+            root = user.GetAncestor(hit, _GA_ROOT)
+            if not root or user.IsIconic(root) or not user.IsWindowEnabled(root):
+                return False
+            if root != focus.hwnd:
+                # An owned popup can itself cover the original target. Only
+                # accept an auxiliary hit outside the foreground rectangle.
+                left, top, right, bottom = focus.rect
+                if (left <= x < right and top <= y < bottom) or (
+                    user.GetWindow(root, _GW_OWNER) != focus.hwnd
+                    or self._window_pid(root) != focus.pid
+                ):
+                    return False
+            return self.focus() == focus
+
     def _position(self, x: int, y: int) -> None:
         with self._physical_pixels():
             self._validate_point(x, y)
@@ -341,11 +438,33 @@ class WindowsAdapter(Automation):
                 self._user.SendInput(count, (_Input * count)(*releases), size)
         raise OSError("Windows rejected one or more input events")
 
+    @contextmanager
+    def guard_pointer(self, check):
+        token = _pointer_check.set(check)
+        try:
+            yield
+        finally:
+            _pointer_check.reset(token)
+
+    def _aim(self, x, y):
+        self._position(x, y)
+        # Hover may have opened another window. Revalidate before pressing
+        # or scrolling, and ensure the pointer stayed put during that check.
+        if check := _pointer_check.get():
+            check()
+            with self._physical_pixels():
+                actual = wt.POINT()
+                if not self._user.GetPhysicalCursorPos(ct.byref(actual)) or (
+                    actual.x,
+                    actual.y,
+                ) != (x, y):
+                    raise ValueError("invalid_point")
+
     def click(self, x: int, y: int, button: str, count: int) -> None:
         if button not in _BUTTONS or count not in (1, 2):
             raise ValueError("Unsupported click")
         events = [_mouse(flag) for flag in _BUTTONS[button]] * count
-        self._position(x, y)
+        self._aim(x, y)
         self._send(events)
 
     def move(self, x: int, y: int) -> None:
@@ -382,7 +501,7 @@ class WindowsAdapter(Automation):
                 self._validate_point(*point)
         if cancelled and cancelled():
             raise InterruptedError("Drag stopped")
-        self._position(x, y)
+        self._aim(x, y)
         down, up = _BUTTONS[button]
         self._send([_mouse(down)])
         try:
@@ -399,7 +518,7 @@ class WindowsAdapter(Automation):
     def scroll(self, x: int, y: int, steps: int, axis: str = "vertical") -> None:
         if type(steps) is not int or not 1 <= abs(steps) <= 20 or axis not in _WHEELS:
             raise ValueError("Invalid wheel count or axis")
-        self._position(x, y)
+        self._aim(x, y)
         self._send([_mouse(_WHEELS[axis], steps * _WHEEL_DELTA)])
 
     def key(self, keys: list[str]) -> None:
@@ -429,6 +548,14 @@ class WindowsAdapter(Automation):
         self._user.GetWindowThreadProcessId(hwnd, ct.byref(pid))
         return pid.value
 
+    def _window_identity(self, hwnd: int) -> tuple[int, str] | None:
+        """Only kept behind a short-lived selection token. Captions may change."""
+        thread = self._user.GetWindowThreadProcessId(hwnd, None)
+        name = ct.create_unicode_buffer(257)
+        if not thread or not self._user.GetClassNameW(hwnd, name, len(name)):
+            return None
+        return thread, name.value
+
     def _window(self, hwnd: int, expected_pid: int | None = None) -> dict | None:
         """Inspect one switchable top-level window in the current desktop."""
         user = self._user
@@ -440,11 +567,11 @@ class WindowsAdapter(Automation):
         rect = wt.RECT()
         if (
             hwnd == user.GetShellWindow()
-            or user.GetAncestor(hwnd, 2) != hwnd  # GA_ROOT
+            or user.GetAncestor(hwnd, _GA_ROOT) != hwnd
             or not user.IsWindowVisible(hwnd)
             or not user.IsWindowEnabled(hwnd)
             or style & (_WS_EX_TOOLWINDOW | _WS_EX_NOACTIVATE)
-            or (user.GetWindow(hwnd, 4) and not style & _WS_EX_APPWINDOW)
+            or (user.GetWindow(hwnd, _GW_OWNER) and not style & _WS_EX_APPWINDOW)
             or user.IsHungAppWindow(hwnd)
             or self._dwm_attribute(hwnd, 14, ct.byref(cloaked), ct.sizeof(cloaked))
             or cloaked.value  # DWMWA_CLOAKED includes other virtual desktops.
@@ -458,11 +585,13 @@ class WindowsAdapter(Automation):
             return None
         # A caption may have been truncated between UTF-16 surrogate halves.
         name = title.value.strip().encode("utf-8", "replace").decode("utf-8")
-        if not name or self._window_pid(hwnd) != pid:
+        identity = self._window_identity(hwnd)
+        if not name or not identity or self._window_pid(hwnd) != pid:
             return None
         return {
             "hwnd": hwnd,
             "pid": pid,
+            "identity": identity,
             "title": name,
             "rect": {
                 "x": rect.left,
@@ -500,7 +629,7 @@ class WindowsAdapter(Automation):
             raise ValueError("Invalid window identity")
         with self._physical_pixels():
             target = self._window(hwnd, pid)
-            if target is None:
+            if target is None or target["identity"] != window.get("identity"):
                 raise ValueError("Window unavailable")
             user = self._user
             if target["minimized"] and not user.ShowWindowAsync(hwnd, 9):  # SW_RESTORE
@@ -509,11 +638,19 @@ class WindowsAdapter(Automation):
                 user.SetForegroundWindow(hwnd)
             deadline = time.monotonic() + 0.5
             while True:
-                if self._window_pid(hwnd) != pid:
+                if (
+                    self._window_pid(hwnd) != pid
+                    or self._window_identity(hwnd) != target["identity"]
+                ):
                     raise OSError("Window changed during activation")
                 if user.GetForegroundWindow() == hwnd and not user.IsIconic(hwnd):
                     current = self._window(hwnd, pid)
-                    if current and current["active"] and not current["minimized"]:
+                    if (
+                        current
+                        and current["identity"] == target["identity"]
+                        and current["active"]
+                        and not current["minimized"]
+                    ):
                         return
                 if time.monotonic() >= deadline:
                     raise OSError("Windows did not grant foreground activation")

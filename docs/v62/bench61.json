@@ -1,0 +1,465 @@
+{
+  "utc": "2026-12-28T06:06:13.850266+00:00",
+  "version": "61",
+  "real": true,
+  "requested_seconds": 60,
+  "runs": [
+    {
+      "stage": "static",
+      "route": "WSS",
+      "first_ms": 238,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "static",
+          "first_ms": 238
+        }
+      ],
+      "clock_sync_rtt_ms": 0.469,
+      "seconds": 60.015,
+      "wire_bytes": 39863,
+      "image_bytes": 0,
+      "bytes_before_window": 22046,
+      "observed_bytes": 39863,
+      "headers": 0,
+      "max_decode_pending": 0,
+      "broken_base": 0,
+      "resets": 0,
+      "total_bytes_since_open": 61909,
+      "first_age_ms": 20.7,
+      "first_image_bytes": 20067,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "frames": 0,
+      "versions": 0,
+      "paint_fps": 0.0,
+      "full_frames": 0,
+      "codecs": {},
+      "kbps": 5.314,
+      "patches": 0,
+      "patch_area": {
+        "samples": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "rectangles_top20": [],
+      "patches_outside_clock": 0,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 0,
+      "budget_2mbps_excess_including_startup_bytes": null,
+      "passed": true
+    },
+    {
+      "stage": "clock",
+      "route": "WSS",
+      "first_ms": 165,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "clock",
+          "first_ms": 165
+        }
+      ],
+      "clock_sync_rtt_ms": 0.368,
+      "seconds": 60.014,
+      "wire_bytes": 160052,
+      "image_bytes": 61800,
+      "bytes_before_window": 40602,
+      "observed_bytes": 160052,
+      "headers": 164,
+      "max_decode_pending": 1,
+      "broken_base": 0,
+      "resets": 0,
+      "total_bytes_since_open": 200654,
+      "first_age_ms": 16.6,
+      "first_image_bytes": 33760,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 164,
+        "p50": 0.9,
+        "p95": 1.13,
+        "max": 1.62
+      },
+      "frames": 164,
+      "versions": 164,
+      "paint_fps": 2.733,
+      "full_frames": 0,
+      "codecs": {
+        "png": 164
+      },
+      "kbps": 21.335,
+      "patches": 169,
+      "patch_area": {
+        "samples": 169,
+        "p50": 63,
+        "p95": 414,
+        "max": 944
+      },
+      "rectangles_top20": [
+        [
+          1895,
+          1043,
+          6,
+          9,
+          34
+        ],
+        [
+          1894,
+          1043,
+          7,
+          9,
+          12
+        ],
+        [
+          1806,
+          1036,
+          18,
+          23,
+          7
+        ],
+        [
+          1895,
+          1044,
+          6,
+          8,
+          6
+        ],
+        [
+          1888,
+          1043,
+          13,
+          9,
+          5
+        ],
+        [
+          1849,
+          1047,
+          8,
+          12,
+          2
+        ],
+        [
+          1848,
+          1036,
+          6,
+          2,
+          1
+        ],
+        [
+          1848,
+          1036,
+          8,
+          7,
+          1
+        ],
+        [
+          1848,
+          1036,
+          8,
+          10,
+          1
+        ],
+        [
+          1848,
+          1038,
+          8,
+          10,
+          1
+        ],
+        [
+          1848,
+          1040,
+          9,
+          13,
+          1
+        ],
+        [
+          1849,
+          1045,
+          8,
+          10,
+          1
+        ],
+        [
+          1850,
+          1052,
+          8,
+          7,
+          1
+        ],
+        [
+          1850,
+          1054,
+          8,
+          5,
+          1
+        ],
+        [
+          1851,
+          1057,
+          6,
+          2,
+          1
+        ],
+        [
+          1806,
+          1036,
+          14,
+          1,
+          1
+        ],
+        [
+          1806,
+          1036,
+          62,
+          5,
+          1
+        ],
+        [
+          1806,
+          1036,
+          62,
+          6,
+          1
+        ],
+        [
+          1806,
+          1036,
+          61,
+          11,
+          1
+        ],
+        [
+          1806,
+          1036,
+          59,
+          13,
+          1
+        ]
+      ],
+      "patches_outside_clock": 0,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 0,
+      "budget_2mbps_excess_including_startup_bytes": null,
+      "passed": true
+    },
+    {
+      "stage": "wallpaper",
+      "route": "WSS",
+      "first_ms": 287,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "wallpaper",
+          "first_ms": 287
+        }
+      ],
+      "clock_sync_rtt_ms": 0.537,
+      "seconds": 60.005,
+      "wire_bytes": 888978693,
+      "image_bytes": 888639941,
+      "bytes_before_window": 33003471,
+      "observed_bytes": 888978693,
+      "headers": 502,
+      "max_decode_pending": 1,
+      "broken_base": 0,
+      "resets": 0,
+      "total_bytes_since_open": 921982164,
+      "first_age_ms": 126.09,
+      "first_image_bytes": 2429189,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 502,
+        "p50": 72.8,
+        "p95": 92.03,
+        "max": 109.61
+      },
+      "frames": 502,
+      "versions": 502,
+      "paint_fps": 8.366,
+      "full_frames": 73,
+      "codecs": {
+        "png": 502
+      },
+      "kbps": 118521.603,
+      "patches": 5261,
+      "patch_area": {
+        "samples": 5261,
+        "p50": 10908,
+        "p95": 879221,
+        "max": 2073600
+      },
+      "rectangles_top20": [
+        [
+          0,
+          0,
+          1920,
+          1080,
+          73
+        ],
+        [
+          218,
+          428,
+          12,
+          12,
+          20
+        ],
+        [
+          1895,
+          1043,
+          6,
+          9,
+          19
+        ],
+        [
+          1894,
+          1043,
+          7,
+          9,
+          8
+        ],
+        [
+          217,
+          427,
+          14,
+          13,
+          4
+        ],
+        [
+          218,
+          427,
+          13,
+          14,
+          4
+        ],
+        [
+          184,
+          1002,
+          1,
+          1,
+          3
+        ],
+        [
+          735,
+          932,
+          1,
+          19,
+          3
+        ],
+        [
+          217,
+          428,
+          14,
+          13,
+          3
+        ],
+        [
+          117,
+          0,
+          3,
+          1,
+          2
+        ],
+        [
+          1895,
+          1044,
+          6,
+          8,
+          2
+        ],
+        [
+          1888,
+          1043,
+          13,
+          9,
+          2
+        ],
+        [
+          355,
+          0,
+          1233,
+          1080,
+          2
+        ],
+        [
+          266,
+          2,
+          2,
+          2,
+          2
+        ],
+        [
+          544,
+          0,
+          1229,
+          1080,
+          2
+        ],
+        [
+          1482,
+          881,
+          76,
+          199,
+          2
+        ],
+        [
+          0,
+          6,
+          37,
+          48,
+          2
+        ],
+        [
+          217,
+          427,
+          13,
+          14,
+          2
+        ],
+        [
+          381,
+          1032,
+          15,
+          11,
+          2
+        ],
+        [
+          73,
+          188,
+          22,
+          26,
+          1
+        ]
+      ],
+      "patches_outside_clock": 5226,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 873977568,
+      "budget_2mbps_excess_including_startup_bytes": null,
+      "passed": true
+    }
+  ]
+}

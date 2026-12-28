@@ -1,0 +1,51 @@
+{
+  "stage": "start-menu",
+  "started": true,
+  "clicked": false,
+  "opened": false,
+  "route": "WSS",
+  "first_ms": 373,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "connections": [
+    {
+      "stage": "start-menu",
+      "first_ms": 373
+    }
+  ],
+  "found": true,
+  "hit": true,
+  "different_from_foreground": true,
+  "point": [
+    816,
+    325
+  ],
+  "receipt": {
+    "observed": 21,
+    "at_send": 21,
+    "same_window": true,
+    "same_epoch": true,
+    "target_changes": 0,
+    "age_ms": 260,
+    "http": 200,
+    "status": "paused",
+    "reason": "target_changed",
+    "target": {
+      "kind": "click",
+      "x": 810,
+      "y": 319,
+      "width": 13,
+      "height": 13
+    },
+    "change": {
+      "x": 817,
+      "y": 328,
+      "width": 3,
+      "height": 4
+    },
+    "completed": 0,
+    "receipt_ms": 73
+  }
+}

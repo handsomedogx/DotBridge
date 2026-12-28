@@ -1,0 +1,1583 @@
+{
+  "utc": "2026-12-28T06:19:15.449940+00:00",
+  "version": "62",
+  "real": true,
+  "runs": [
+    {
+      "stage": "scroll",
+      "passed": true,
+      "route": "WSS",
+      "first_ms": 301,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "scroll",
+          "first_ms": 301
+        }
+      ],
+      "calibration_ms": 0.39,
+      "scroll": {
+        "offset": 5000,
+        "samples": 1401
+      },
+      "motion": {
+        "seconds": 5.005,
+        "wire_bytes": 508066,
+        "image_bytes": 493446,
+        "bytes_before_window": 187077,
+        "observed_bytes": 508066,
+        "headers": 10,
+        "max_decode_pending": 1,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 626530,
+        "elapsed_since_open_ms": 6927,
+        "total_bytes_since_open": 695143,
+        "first_age_ms": 96.18,
+        "first_image_bytes": 44016,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 10,
+          "p50": 56.59,
+          "p95": 145.47,
+          "max": 145.47
+        },
+        "frames": 10,
+        "versions": 10,
+        "paint_fps": 1.998,
+        "full_frames": 0,
+        "codecs": {
+          "webp": 1,
+          "h264": 9
+        },
+        "kbps": 812.126,
+        "patches": 15,
+        "patch_area": {
+          "samples": 15,
+          "p50": 2073600,
+          "p95": 2073600,
+          "max": 2073600
+        },
+        "rectangles_top20": [
+          [
+            0,
+            0,
+            1920,
+            1080,
+            9
+          ],
+          [
+            147,
+            168,
+            1333,
+            99,
+            1
+          ],
+          [
+            147,
+            298,
+            1321,
+            126,
+            1
+          ],
+          [
+            147,
+            424,
+            1321,
+            128,
+            1
+          ],
+          [
+            147,
+            583,
+            1321,
+            97,
+            1
+          ],
+          [
+            147,
+            680,
+            1321,
+            128,
+            1
+          ],
+          [
+            147,
+            808,
+            1321,
+            124,
+            1
+          ]
+        ],
+        "patches_outside_clock": 15,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 20,
+          "p50": 12.9,
+          "p95": 13.5,
+          "max": 13.5
+        },
+        "queue_bytes": {
+          "samples": 20,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 50205
+        },
+        "unacked": {
+          "samples": 20,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 1
+        },
+        "merged": {
+          "samples": 20,
+          "p50": 25.5,
+          "p95": 49,
+          "max": 52
+        },
+        "skipped": {
+          "samples": 20,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 20,
+          "p50": 9.92,
+          "p95": 101.26,
+          "max": 101.26
+        },
+        "budget_bps": {
+          "samples": 20,
+          "p50": 2000000.0,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 20,
+          "p50": 1.0,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 20,
+          "p50": 306.0,
+          "p95": 536,
+          "max": 575
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 20,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      },
+      "pixel_match_size": [
+        1120,
+        633
+      ],
+      "recovery_ms": 1637,
+      "lossless_marker": true,
+      "recovery": {
+        "seconds": 1.634,
+        "wire_bytes": 196788,
+        "image_bytes": 187631,
+        "bytes_before_window": 695143,
+        "observed_bytes": 196788,
+        "headers": 6,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 814161,
+        "elapsed_since_open_ms": 8564,
+        "total_bytes_since_open": 891931,
+        "first_age_ms": 96.18,
+        "first_image_bytes": 44016,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 6,
+          "p50": 66.5,
+          "p95": 73.74,
+          "max": 73.74
+        },
+        "frames": 6,
+        "versions": 6,
+        "paint_fps": 3.672,
+        "full_frames": 0,
+        "codecs": {
+          "h264": 1,
+          "png": 5
+        },
+        "kbps": 963.584,
+        "patches": 136,
+        "patch_area": {
+          "samples": 136,
+          "p50": 16384.0,
+          "p95": 16384,
+          "max": 2073600
+        },
+        "rectangles_top20": [
+          [
+            0,
+            0,
+            1920,
+            1080,
+            1
+          ],
+          [
+            0,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            128,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            256,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            384,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            512,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            640,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            768,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            896,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1024,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1152,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1280,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1408,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1536,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1664,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1792,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            0,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            128,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            256,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            384,
+            128,
+            128,
+            128,
+            1
+          ]
+        ],
+        "patches_outside_clock": 136,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 7,
+          "p50": 12.5,
+          "p95": 12.8,
+          "max": 12.8
+        },
+        "queue_bytes": {
+          "samples": 7,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "unacked": {
+          "samples": 7,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "merged": {
+          "samples": 7,
+          "p50": 54,
+          "p95": 54,
+          "max": 54
+        },
+        "skipped": {
+          "samples": 7,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 7,
+          "p50": 9.23,
+          "p95": 9.9,
+          "max": 9.9
+        },
+        "budget_bps": {
+          "samples": 7,
+          "p50": 2000000,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 7,
+          "p50": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 7,
+          "p50": 279,
+          "p95": 542,
+          "max": 542
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 7,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      },
+      "idle": {
+        "seconds": 1.205,
+        "wire_bytes": 2357,
+        "image_bytes": 0,
+        "bytes_before_window": 891931,
+        "observed_bytes": 2357,
+        "headers": 0,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 814161,
+        "elapsed_since_open_ms": 9774,
+        "total_bytes_since_open": 894288,
+        "first_age_ms": 96.18,
+        "first_image_bytes": 44016,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "frames": 0,
+        "versions": 0,
+        "paint_fps": 0.0,
+        "full_frames": 0,
+        "codecs": {},
+        "kbps": 15.644,
+        "patches": 0,
+        "patch_area": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "rectangles_top20": [],
+        "patches_outside_clock": 0,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 5,
+          "p50": 12.8,
+          "p95": 12.8,
+          "max": 12.8
+        },
+        "queue_bytes": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "unacked": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "merged": {
+          "samples": 5,
+          "p50": 54,
+          "p95": 54,
+          "max": 54
+        },
+        "skipped": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 5,
+          "p50": 1.06,
+          "p95": 1.06,
+          "max": 1.06
+        },
+        "budget_bps": {
+          "samples": 5,
+          "p50": 2000000,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 5,
+          "p50": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 5,
+          "p50": 778,
+          "p95": 1279,
+          "max": 1279
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 5,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      }
+    },
+    {
+      "stage": "drag",
+      "passed": true,
+      "route": "WSS",
+      "first_ms": 209,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "drag",
+          "first_ms": 209
+        }
+      ],
+      "calibration_ms": 0.44,
+      "drag": {
+        "moves": [
+          [
+            241,
+            39
+          ],
+          [
+            -241,
+            -39
+          ],
+          [
+            241,
+            39
+          ],
+          [
+            -241,
+            -39
+          ],
+          [
+            241,
+            39
+          ]
+        ]
+      },
+      "motion": {
+        "seconds": 5.085,
+        "wire_bytes": 489150,
+        "image_bytes": 474707,
+        "bytes_before_window": 187080,
+        "observed_bytes": 489150,
+        "headers": 10,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 607754,
+        "elapsed_since_open_ms": 6922,
+        "total_bytes_since_open": 676230,
+        "first_age_ms": 60.47,
+        "first_image_bytes": 44020,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 9,
+          "p50": 70.12,
+          "p95": 164.12,
+          "max": 164.12
+        },
+        "frames": 9,
+        "versions": 10,
+        "paint_fps": 1.77,
+        "full_frames": 0,
+        "codecs": {
+          "webp": 1,
+          "h264": 8
+        },
+        "kbps": 769.588,
+        "patches": 9,
+        "patch_area": {
+          "samples": 9,
+          "p50": 2073600,
+          "p95": 2073600,
+          "max": 2073600
+        },
+        "rectangles_top20": [
+          [
+            0,
+            0,
+            1920,
+            1080,
+            9
+          ]
+        ],
+        "patches_outside_clock": 9,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 20,
+          "p50": 13.0,
+          "p95": 13.6,
+          "max": 13.6
+        },
+        "queue_bytes": {
+          "samples": 20,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 0
+        },
+        "unacked": {
+          "samples": 20,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 0
+        },
+        "merged": {
+          "samples": 20,
+          "p50": 27.5,
+          "p95": 51,
+          "max": 53
+        },
+        "skipped": {
+          "samples": 20,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 20,
+          "p50": 9.71,
+          "p95": 87.65,
+          "max": 87.65
+        },
+        "budget_bps": {
+          "samples": 20,
+          "p50": 2000000.0,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 20,
+          "p50": 1.0,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 20,
+          "p50": 341.0,
+          "p95": 575,
+          "max": 607
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 20,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      },
+      "pixel_match_size": [
+        1120,
+        633
+      ],
+      "recovery_ms": 1565,
+      "lossless_marker": true,
+      "recovery": {
+        "seconds": 1.563,
+        "wire_bytes": 207392,
+        "image_bytes": 198699,
+        "bytes_before_window": 676230,
+        "observed_bytes": 207392,
+        "headers": 6,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 806453,
+        "elapsed_since_open_ms": 8487,
+        "total_bytes_since_open": 883622,
+        "first_age_ms": 60.47,
+        "first_image_bytes": 44020,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 6,
+          "p50": 48.61,
+          "p95": 90.3,
+          "max": 90.3
+        },
+        "frames": 6,
+        "versions": 6,
+        "paint_fps": 3.84,
+        "full_frames": 0,
+        "codecs": {
+          "h264": 1,
+          "png": 5
+        },
+        "kbps": 1061.779,
+        "patches": 136,
+        "patch_area": {
+          "samples": 136,
+          "p50": 16384.0,
+          "p95": 16384,
+          "max": 2073600
+        },
+        "rectangles_top20": [
+          [
+            0,
+            0,
+            1920,
+            1080,
+            1
+          ],
+          [
+            0,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            128,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            256,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            384,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            512,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            640,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            768,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            896,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1024,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1152,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1280,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1408,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1536,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1664,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1792,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            0,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            128,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            256,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            384,
+            128,
+            128,
+            128,
+            1
+          ]
+        ],
+        "patches_outside_clock": 136,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 6,
+          "p50": 12.3,
+          "p95": 13,
+          "max": 13
+        },
+        "queue_bytes": {
+          "samples": 6,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 0
+        },
+        "unacked": {
+          "samples": 6,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 0
+        },
+        "merged": {
+          "samples": 6,
+          "p50": 57.0,
+          "p95": 57,
+          "max": 57
+        },
+        "skipped": {
+          "samples": 6,
+          "p50": 0.0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 6,
+          "p50": 8.6,
+          "p95": 10.58,
+          "max": 10.58
+        },
+        "budget_bps": {
+          "samples": 6,
+          "p50": 2000000.0,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 6,
+          "p50": 1.0,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 6,
+          "p50": 257.5,
+          "p95": 636,
+          "max": 636
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 6,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      },
+      "idle": {
+        "seconds": 1.208,
+        "wire_bytes": 2355,
+        "image_bytes": 0,
+        "bytes_before_window": 883622,
+        "observed_bytes": 2355,
+        "headers": 0,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 806453,
+        "elapsed_since_open_ms": 9701,
+        "total_bytes_since_open": 885977,
+        "first_age_ms": 60.47,
+        "first_image_bytes": 44020,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "frames": 0,
+        "versions": 0,
+        "paint_fps": 0.0,
+        "full_frames": 0,
+        "codecs": {},
+        "kbps": 15.597,
+        "patches": 0,
+        "patch_area": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "rectangles_top20": [],
+        "patches_outside_clock": 0,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 5,
+          "p50": 12.9,
+          "p95": 13.1,
+          "max": 13.1
+        },
+        "queue_bytes": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "unacked": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "merged": {
+          "samples": 5,
+          "p50": 57,
+          "p95": 57,
+          "max": 57
+        },
+        "skipped": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 5,
+          "p50": 1.52,
+          "p95": 1.52,
+          "max": 1.52
+        },
+        "budget_bps": {
+          "samples": 5,
+          "p50": 2000000,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 5,
+          "p50": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 5,
+          "p50": 569,
+          "p95": 1070,
+          "max": 1070
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 5,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      }
+    },
+    {
+      "stage": "video",
+      "passed": true,
+      "clip": {
+        "bytes": 1234035,
+        "width": 1280,
+        "height": 720
+      },
+      "route": "WSS",
+      "first_ms": 240,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "video",
+          "first_ms": 240
+        }
+      ],
+      "calibration_ms": 0.45,
+      "video": {
+        "decoded_frames": 131,
+        "paused": true
+      },
+      "motion": {
+        "seconds": 5.008,
+        "wire_bytes": 683167,
+        "image_bytes": 667980,
+        "bytes_before_window": 830987,
+        "observed_bytes": 683167,
+        "headers": 10,
+        "max_decode_pending": 1,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 1422758,
+        "elapsed_since_open_ms": 9286,
+        "total_bytes_since_open": 1514154,
+        "first_age_ms": 66.0,
+        "first_image_bytes": 59544,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 10,
+          "p50": 57.58,
+          "p95": 144.27,
+          "max": 144.27
+        },
+        "frames": 10,
+        "versions": 10,
+        "paint_fps": 1.997,
+        "full_frames": 0,
+        "codecs": {
+          "webp": 1,
+          "h264": 9
+        },
+        "kbps": 1091.343,
+        "patches": 18,
+        "patch_area": {
+          "samples": 18,
+          "p50": 1122304.0,
+          "p95": 2073600,
+          "max": 2073600
+        },
+        "rectangles_top20": [
+          [
+            0,
+            0,
+            1920,
+            1080,
+            9
+          ],
+          [
+            147,
+            168,
+            1336,
+            128,
+            1
+          ],
+          [
+            147,
+            296,
+            1336,
+            128,
+            1
+          ],
+          [
+            147,
+            424,
+            1336,
+            128,
+            1
+          ],
+          [
+            147,
+            552,
+            1336,
+            128,
+            1
+          ],
+          [
+            147,
+            680,
+            1336,
+            128,
+            1
+          ],
+          [
+            147,
+            808,
+            1336,
+            128,
+            1
+          ],
+          [
+            147,
+            936,
+            1019,
+            18,
+            1
+          ],
+          [
+            1214,
+            936,
+            201,
+            18,
+            1
+          ],
+          [
+            1433,
+            936,
+            50,
+            18,
+            1
+          ]
+        ],
+        "patches_outside_clock": 18,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 21,
+          "p50": 12.8,
+          "p95": 13.7,
+          "max": 13.7
+        },
+        "queue_bytes": {
+          "samples": 21,
+          "p50": 0,
+          "p95": 66896,
+          "max": 72678
+        },
+        "unacked": {
+          "samples": 21,
+          "p50": 0,
+          "p95": 1,
+          "max": 1
+        },
+        "merged": {
+          "samples": 21,
+          "p50": 25,
+          "p95": 49,
+          "max": 51
+        },
+        "skipped": {
+          "samples": 21,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 21,
+          "p50": 10.02,
+          "p95": 82.41,
+          "max": 82.41
+        },
+        "budget_bps": {
+          "samples": 21,
+          "p50": 2000000,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 21,
+          "p50": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 21,
+          "p50": 385,
+          "p95": 622,
+          "max": 669
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 21,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      },
+      "pixel_match_size": [
+        1120,
+        633
+      ],
+      "recovery_ms": 4403,
+      "lossless_marker": true,
+      "recovery": {
+        "seconds": 4.4,
+        "wire_bytes": 894406,
+        "image_bytes": 877601,
+        "bytes_before_window": 1514154,
+        "observed_bytes": 894406,
+        "headers": 12,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 2300359,
+        "elapsed_since_open_ms": 13689,
+        "total_bytes_since_open": 2408560,
+        "first_age_ms": 66.0,
+        "first_image_bytes": 59544,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 12,
+          "p50": 67.5,
+          "p95": 89.68,
+          "max": 89.68
+        },
+        "frames": 12,
+        "versions": 12,
+        "paint_fps": 2.727,
+        "full_frames": 0,
+        "codecs": {
+          "h264": 1,
+          "png": 11
+        },
+        "kbps": 1626.267,
+        "patches": 136,
+        "patch_area": {
+          "samples": 136,
+          "p50": 16384.0,
+          "p95": 16384,
+          "max": 2073600
+        },
+        "rectangles_top20": [
+          [
+            0,
+            0,
+            1920,
+            1080,
+            1
+          ],
+          [
+            0,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            128,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            256,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            384,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            512,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            640,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            768,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            896,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1024,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1152,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1280,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1408,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1536,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1664,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            1792,
+            0,
+            128,
+            128,
+            1
+          ],
+          [
+            0,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            128,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            256,
+            128,
+            128,
+            128,
+            1
+          ],
+          [
+            384,
+            128,
+            128,
+            128,
+            1
+          ]
+        ],
+        "patches_outside_clock": 136,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 17,
+          "p50": 13,
+          "p95": 13,
+          "max": 13
+        },
+        "queue_bytes": {
+          "samples": 17,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "unacked": {
+          "samples": 17,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "merged": {
+          "samples": 17,
+          "p50": 52,
+          "p95": 52,
+          "max": 52
+        },
+        "skipped": {
+          "samples": 17,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 17,
+          "p50": 4.45,
+          "p95": 10.02,
+          "max": 10.02
+        },
+        "budget_bps": {
+          "samples": 17,
+          "p50": 2000000,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 17,
+          "p50": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 17,
+          "p50": 294,
+          "p95": 669,
+          "max": 669
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 17,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      },
+      "idle": {
+        "seconds": 1.205,
+        "wire_bytes": 2360,
+        "image_bytes": 0,
+        "bytes_before_window": 2408560,
+        "observed_bytes": 2360,
+        "headers": 0,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 2300359,
+        "elapsed_since_open_ms": 14899,
+        "total_bytes_since_open": 2410920,
+        "first_age_ms": 66.0,
+        "first_image_bytes": 59544,
+        "first_codec": "webp",
+        "frame_age_ms": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "frames": 0,
+        "versions": 0,
+        "paint_fps": 0.0,
+        "full_frames": 0,
+        "codecs": {},
+        "kbps": 15.673,
+        "patches": 0,
+        "patch_area": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "rectangles_top20": [],
+        "patches_outside_clock": 0,
+        "skipped_age_samples": 0,
+        "capture_fps": {
+          "samples": 5,
+          "p50": 13,
+          "p95": 13,
+          "max": 13
+        },
+        "queue_bytes": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "unacked": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "merged": {
+          "samples": 5,
+          "p50": 52,
+          "p95": 52,
+          "max": 52
+        },
+        "skipped": {
+          "samples": 5,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "encode_ms": {
+          "samples": 5,
+          "p50": 1.21,
+          "p95": 1.21,
+          "max": 1.21
+        },
+        "budget_bps": {
+          "samples": 5,
+          "p50": 2000000,
+          "p95": 2000000,
+          "max": 2000000
+        },
+        "scale": {
+          "samples": 5,
+          "p50": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "ack_age_ms": {
+          "samples": 5,
+          "p50": 661,
+          "p95": 1163,
+          "max": 1163
+        },
+        "profiles": [
+          "ai"
+        ],
+        "congested_samples": 0,
+        "metric_samples": 5,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 0
+      }
+    }
+  ]
+}

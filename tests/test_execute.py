@@ -45,7 +45,10 @@ class FocusedDesktop(Desktop):
 def bridge():
     desktop = FocusedDesktop()
     app = create_app(
-        Settings(password=PASSWORD), adapter=desktop, clock=lambda: desktop.now
+        Settings(password=PASSWORD, port=8765),
+        adapter=desktop,
+        clock=lambda: desktop.now,
+        legacy_snapshots=True,
     )
     with browser(app) as client:
         yield client, desktop

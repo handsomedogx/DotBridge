@@ -4,47 +4,45 @@ import json
 from math import ceil, floor
 
 import pytest
+from PIL import Image
 from test_api import PASSWORD
-from test_workspace import Workspace
 
 pw = pytest.importorskip("playwright.sync_api")
 pytest_plugins = ["test_console"]
 
 
 @pytest.fixture
-def workbench(request, monkeypatch, page):
-    # Instantiate the loopback test server only after replacing its adapter.
-    monkeypatch.setattr("test_console.Desktop", Workspace)
-    origin, desktop = request.getfixturevalue("console")
+def workbench(page, console):
+    origin, desktop = console
     errors = []
     page.on("pageerror", errors.append)
     page.goto(origin)
     page.get_by_label("访问口令", exact=True).fill(PASSWORD)
     page.get_by_role("button", name="登录", exact=True).click()
     page.locator("#acquire").click()
-    page.locator("#capture").click()
+    page.locator("#readTree").click()
     pw.expect(page.locator("#aiMode")).to_have_attribute("aria-pressed", "true")
     pw.expect(page.locator("#treeState")).to_have_text("已同步")
-    pw.expect(page.locator("#capture")).to_be_enabled()
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
     yield desktop
     assert not errors
 
 
 def execute(page):
-    previous = page.locator("#frameId").inner_text()
+    previous = page.locator("#frameId").text_content()
     with page.expect_response("**/api/execute") as response:
         page.locator("#executeCommand").click()
     assert response.value.ok
     data = response.value.json()
     assert response.value.request.post_data_json["frame_id"] == previous
-    assert data["frame"]["frame_id"] != previous
-    pw.expect(page.locator("#frameId")).to_have_text(data["frame"]["frame_id"])
-    pw.expect(page.locator("#capture")).to_be_enabled()
+    assert data["frame"] is None and data["captured"] is False
+    assert response.value.request.post_data_json["refresh"] is False
+    page.locator("#picture[aria-disabled=false]").wait_for(timeout=10000)
     return data
 
 
 def test_region_drag_is_observation_only(page, workbench):
-    before = page.locator("#frameId").inner_text()
+    before = page.locator("#frameId").text_content()
     sends = []
     page.on(
         "request", lambda r: sends.append(r) if r.url.endswith("/execute") else None
@@ -72,7 +70,7 @@ def test_region_drag_is_observation_only(page, workbench):
     pw.expect(page.locator("#hdImage")).to_have_js_property("naturalWidth", width)
     pw.expect(page.locator("#hdImage")).to_have_js_property("naturalHeight", height)
     page.locator("#closeHD").click()
-    assert page.locator("#frameId").inner_text() == before
+    assert page.locator("#frameId").text_content() == before
     assert not workbench.events and not sends
 
 
@@ -88,9 +86,10 @@ def test_element_dispatch_updates_tree_and_business_information(page, workbench)
     command.fill(json.dumps({**step, "expect": {"text": "明信片"}}, ensure_ascii=False))
     execute(page)
     assert workbench.events == [("element", "item-1", "invoke")]
+    pw.expect(page.locator("#treeList")).to_contain_text("item-1")
+    page.locator("#readTree").click()
     pw.expect(page.locator("#treeList")).to_contain_text("item-2")
     pw.expect(page.locator("#sentStatus")).to_have_text("动作已发送")
-    pw.expect(page.locator("#capturedStatus")).to_have_text("已获新画面")
     pw.expect(page.locator("#goalStatus")).to_have_text("符合预期")
     page.locator("#treeSearch").clear()
     page.locator("#infoTab").click()
@@ -114,8 +113,8 @@ def test_window_switch_requires_explicit_selection_and_execution(page, workbench
     assert step["type"] == "window" and step["window_id"] != "43"
     execute(page)
     assert workbench.events == [("switch", 43)]
+    pw.expect(page.locator("#treeList")).to_be_empty()
     pw.expect(page.locator("#sentStatus")).to_have_text("动作已发送")
-    pw.expect(page.locator("#capturedStatus")).to_have_text("已获新画面")
     pw.expect(page.locator("#goalStatus")).to_have_text("目标未核实")
 
 
@@ -159,7 +158,7 @@ def test_visible_body_and_image_metadata_only_load_crop_on_request(page, workben
         "request",
         lambda r: observations.append(r) if r.url.endswith("/observe") else None,
     )
-    page.locator("#capture").click()
+    page.locator("#readTree").click()
     pw.expect(page.locator("#treeList")).to_contain_text("明信片封面")
     page.locator("#infoTab").click()
     page.select_option("#infoFilter", "article")
@@ -202,3 +201,47 @@ def test_clipboard_read_is_a_separate_explicit_request(page, workbench):
     page.get_by_role("button", name="关闭内容", exact=True).click()
     pw.expect(page.locator("#clipboardText")).to_be_empty()
     pw.expect(button).to_be_hidden()
+
+
+def test_tree_same_window_snapshot_and_foreground_invalidation(page, workbench):
+    tree = page.locator("#treeList")
+    tree.get_by_role("button").click()
+    page.locator("#elementFill").click()
+    pw.expect(page.locator("#elementHighlight")).to_be_visible()
+    workbench.patches.put(([(16, 16, Image.new("RGB", (4, 4), "red"))], None))
+    pw.expect(page.locator("#treeState")).to_have_text("采集快照")
+    pw.expect(page.locator("#elementHighlight")).to_be_hidden()
+    pw.expect(page.locator("#executeCommand")).to_be_enabled()
+    pw.expect(tree).to_contain_text("item-1")
+    assert "测试窗口" in page.locator("#windowTitle").text_content()
+    workbench.hwnd = 43
+    pw.expect(tree).to_be_empty()
+    pw.expect(page.locator("#executeCommand")).to_be_disabled()
+    assert not workbench.events
+
+
+def test_tree_basis_is_retained_after_unrelated_paint(page, workbench):
+    original = page.locator("#frameId").text_content()
+    workbench.patches.put(([(2600, 845, Image.new("RGB", (10, 12), "blue"))], None))
+    pw.expect(page.locator("#treeState")).to_have_text("采集快照")
+    page.locator("#treeList .inspectItem").click()
+    page.locator("#elementFill").click()
+    with page.expect_response("**/api/execute") as response:
+        page.locator("#executeCommand").click()
+    assert response.value.request.post_data_json["frame_id"] == original
+    assert response.value.json()["status"] == "sent"
+    assert workbench.events == [("element", "item-1", "invoke")]
+
+
+def test_window_selection_survives_unverifiable_foreground(page, workbench):
+    original = page.locator("#frameId").text_content()
+    page.locator("#openWindows").click()
+    page.locator("#windowList button").filter(has_text="窗口 43").click()
+    workbench.focus = lambda: None
+    pw.expect(page.locator("#frameId")).not_to_have_text(original)
+    pw.expect(page.locator("#picture")).to_have_attribute("aria-disabled", "true")
+    with page.expect_response("**/api/execute") as response:
+        page.locator("#executeCommand").click()
+    assert response.value.request.post_data_json["frame_id"] == original
+    assert response.value.json()["status"] == "sent"
+    assert workbench.events == [("switch", 43)]

@@ -65,12 +65,15 @@ def browser(app, origin=ORIGIN):
 
 def instance(public_origin=None):
     desktop = Desktop()
-    settings = Settings(password=PASSWORD, frame_ttl=30, lease_ttl=90, session_ttl=3600)
+    settings = Settings(
+        password=PASSWORD, port=8765, frame_ttl=30, lease_ttl=90, session_ttl=3600
+    )
     app = create_app(
         settings,
         adapter=desktop,
         clock=lambda: desktop.now,
         public_origin=public_origin,
+        legacy_snapshots=True,
     )
     return app, desktop
 

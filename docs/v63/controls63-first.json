@@ -1,0 +1,352 @@
+{
+  "utc": "2026-12-28T07:08:30.877942+00:00",
+  "version": "63",
+  "runs": [
+    {
+      "stage": "calculator",
+      "actions": [
+        {
+          "observed": 26,
+          "submitted": 26,
+          "receipt_ms": 85.8,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 431.4,
+          "high_contrast_pixels": 1049,
+          "step": "seven",
+          "verified": true
+        },
+        {
+          "observed": 40,
+          "submitted": 43,
+          "receipt_ms": 100.1,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click"
+        }
+      ],
+      "route": "WSS",
+      "first_ms": 321,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "calculator",
+          "first_ms": 321
+        }
+      ],
+      "clock_sync_rtt_ms": 0.464,
+      "seconds": 7.805,
+      "wire_bytes": 730236,
+      "image_bytes": 699979,
+      "bytes_before_window": 440691,
+      "observed_bytes": 730236,
+      "headers": 25,
+      "max_decode_pending": 0,
+      "broken_base": 0,
+      "resets": 0,
+      "extra_image_bytes_since_first": 985724,
+      "elapsed_since_open_ms": 10146,
+      "total_bytes_since_open": 1170927,
+      "first_age_ms": 103.38,
+      "first_image_bytes": 146022,
+      "first_codec": "webp",
+      "frame_age_ms": {
+        "samples": 25,
+        "p50": 70.75,
+        "p95": 107.29,
+        "max": 303.88
+      },
+      "frames": 25,
+      "versions": 25,
+      "paint_fps": 3.203,
+      "full_frames": 0,
+      "codecs": {
+        "h264": 25
+      },
+      "kbps": 748.471,
+      "patches": 25,
+      "patch_area": {
+        "samples": 25,
+        "p50": 2073600,
+        "p95": 2073600,
+        "max": 2073600
+      },
+      "rectangles_top20": [
+        [
+          0,
+          0,
+          1920,
+          1080,
+          25
+        ]
+      ],
+      "patches_outside_clock": 25,
+      "skipped_age_samples": 0,
+      "capture_fps": {
+        "samples": 31,
+        "p50": 13,
+        "p95": 13.8,
+        "max": 13.8
+      },
+      "queue_bytes": {
+        "samples": 31,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "unacked": {
+        "samples": 31,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "merged": {
+        "samples": 31,
+        "p50": 59,
+        "p95": 98,
+        "max": 100
+      },
+      "skipped": {
+        "samples": 31,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "encode_ms": {
+        "samples": 31,
+        "p50": 10.51,
+        "p95": 12.92,
+        "max": 213.9
+      },
+      "budget_bps": {
+        "samples": 31,
+        "p50": 2000000,
+        "p95": 2000000,
+        "max": 2000000
+      },
+      "scale": {
+        "samples": 31,
+        "p50": 0.5,
+        "p95": 1,
+        "max": 1
+      },
+      "ack_age_ms": {
+        "samples": 31,
+        "p50": 206,
+        "p95": 478,
+        "max": 517
+      },
+      "profiles": [
+        "ai"
+      ],
+      "congested_samples": 0,
+      "metric_samples": 31,
+      "budget_2mbps_excess_bytes": 0,
+      "budget_2mbps_excess_including_startup_bytes": 0,
+      "dispatches": 2,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 2,
+        "p50": 92.95,
+        "p95": 100.1,
+        "max": 100.1
+      },
+      "visible_ms": {
+        "samples": 1,
+        "p50": 431.4,
+        "p95": 431.4,
+        "max": 431.4
+      },
+      "failure": "TimeoutError",
+      "passed": false,
+      "line": "bench62_controls.py 96"
+    },
+    {
+      "stage": "edge",
+      "actions": [
+        {
+          "observed": 24,
+          "submitted": 31,
+          "receipt_ms": 62.1,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 327.3,
+          "high_contrast_pixels": 3591,
+          "verified": true
+        },
+        {
+          "observed": 40,
+          "submitted": 41,
+          "receipt_ms": 87.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 234.4,
+          "high_contrast_pixels": 3507,
+          "verified": true
+        },
+        {
+          "observed": 49,
+          "submitted": 51,
+          "receipt_ms": 4.9,
+          "status": "rejected",
+          "reason": "screen_changed",
+          "completed": 0,
+          "http": 409,
+          "type": "element"
+        }
+      ],
+      "route": "WSS",
+      "first_ms": 222,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "edge",
+          "first_ms": 222
+        }
+      ],
+      "clock_sync_rtt_ms": 0.354,
+      "seconds": 1.992,
+      "wire_bytes": 541587,
+      "image_bytes": 531146,
+      "bytes_before_window": 373375,
+      "observed_bytes": 541587,
+      "headers": 11,
+      "max_decode_pending": 0,
+      "broken_base": 0,
+      "resets": 0,
+      "extra_image_bytes_since_first": 774087,
+      "elapsed_since_open_ms": 4246,
+      "total_bytes_since_open": 914962,
+      "first_age_ms": 70.91,
+      "first_image_bytes": 122746,
+      "first_codec": "webp",
+      "frame_age_ms": {
+        "samples": 11,
+        "p50": 93.51,
+        "p95": 177.04,
+        "max": 177.04
+      },
+      "frames": 11,
+      "versions": 11,
+      "paint_fps": 5.522,
+      "full_frames": 0,
+      "codecs": {
+        "h264": 11
+      },
+      "kbps": 2174.83,
+      "patches": 11,
+      "patch_area": {
+        "samples": 11,
+        "p50": 2073600,
+        "p95": 2073600,
+        "max": 2073600
+      },
+      "rectangles_top20": [
+        [
+          0,
+          0,
+          1920,
+          1080,
+          11
+        ]
+      ],
+      "patches_outside_clock": 11,
+      "skipped_age_samples": 0,
+      "capture_fps": {
+        "samples": 8,
+        "p50": 13.35,
+        "p95": 13.7,
+        "max": 13.7
+      },
+      "queue_bytes": {
+        "samples": 8,
+        "p50": 0.0,
+        "p95": 0,
+        "max": 0
+      },
+      "unacked": {
+        "samples": 8,
+        "p50": 0.0,
+        "p95": 0,
+        "max": 0
+      },
+      "merged": {
+        "samples": 8,
+        "p50": 30.0,
+        "p95": 36,
+        "max": 36
+      },
+      "skipped": {
+        "samples": 8,
+        "p50": 0.0,
+        "p95": 0,
+        "max": 0
+      },
+      "encode_ms": {
+        "samples": 8,
+        "p50": 16.48,
+        "p95": 115.34,
+        "max": 115.34
+      },
+      "budget_bps": {
+        "samples": 8,
+        "p50": 2000000.0,
+        "p95": 2000000,
+        "max": 2000000
+      },
+      "scale": {
+        "samples": 8,
+        "p50": 0.75,
+        "p95": 1,
+        "max": 1
+      },
+      "ack_age_ms": {
+        "samples": 8,
+        "p50": 151.5,
+        "p95": 379,
+        "max": 379
+      },
+      "profiles": [
+        "ai"
+      ],
+      "congested_samples": 0,
+      "metric_samples": 8,
+      "budget_2mbps_excess_bytes": 43537,
+      "budget_2mbps_excess_including_startup_bytes": 0,
+      "dispatches": 2,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 3,
+        "p50": 62.1,
+        "p95": 87.4,
+        "max": 87.4
+      },
+      "visible_ms": {
+        "samples": 2,
+        "p50": 280.85,
+        "p95": 327.3,
+        "max": 327.3
+      },
+      "failure": "RuntimeError",
+      "passed": false,
+      "line": "bench62_controls.py 92"
+    }
+  ]
+}

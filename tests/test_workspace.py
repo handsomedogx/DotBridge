@@ -91,7 +91,12 @@ class Workspace(FocusedDesktop):
 @pytest.fixture
 def workspace():
     fake = Workspace()
-    app = create_app(Settings(password=PASSWORD), adapter=fake, clock=lambda: fake.now)
+    app = create_app(
+        Settings(password=PASSWORD, port=8765),
+        adapter=fake,
+        clock=lambda: fake.now,
+        legacy_snapshots=True,
+    )
     with browser(app) as client:
         login(client)
         client.post("/api/control/acquire", json={}).raise_for_status()

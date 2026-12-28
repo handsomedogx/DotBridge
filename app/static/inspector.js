@@ -26,9 +26,9 @@ function element(tag, text, className = '') {
   item.className = className;
   return item;
 }
-function fillCommand(action) {
+function fillCommand(action, basis) {
   $('command').value = JSON.stringify(action);
-  checkCommand();
+  bindCommand(basis);
   $('command').focus({preventScroll:true});
   feedback('命令已填入，核对参数后执行');
 }
@@ -37,7 +37,61 @@ function clearCopy() {
   delete $('readClipboard').dataset.id;
   $('clipboardText').textContent = '';
 }
+// A UIA read is tied to the foreground window in this stream. An unrelated
+// pixel update (clock, blinking caret) need not invalidate its identifiers.
+let treeUntil = 0;
+function discardTree() {
+  treeUntil = 0;
+  if (frame) frame.tree = null;
+  $('treeState').removeAttribute('title');
+  renderInspector(null);
+  checkCommand();
+}
+function expireTree() {
+  if (treeUntil && performance.now() >= treeUntil) {
+    discardTree();
+    $('treeState').textContent = '已过期';
+  }
+}
+function showTree(open) {
+  $('inspector').hidden = !open;
+  $('readTree').setAttribute('aria-expanded', String(open));
+  $('readTree').lastChild.textContent = open ? '刷新控件树' : '读取控件树';
+}
+$('closeTree').onclick = () => showTree(false);
+$('readTree').onclick = () => {
+  if (!valid() || pending || !direct) return;
+  const source = frame;
+  showTree(true);
+  discardTree();
+  $('treeState').textContent = '读取中';
+  run(async current => {
+    try {
+      const result = await api('tree', {frame_id:source.frame_id});
+      if (!current()) return;
+      updateLease(result.control);
+      const at = new Date(result.captured_at);
+      const ttl = result.seconds * 1000 - result.transfer.ms;
+      if (!valid() || result.frame_id !== source.frame_id || frame.session_id !== source.session_id ||
+          !result.window_id || frame.window_id !== result.window_id ||
+          source.window_id !== frame.window_id || !(ttl > 0) || !Number.isFinite(at.valueOf())) {
+        throw new ApiError('窗口已变化或读取超时，请重新读取控件树');
+      }
+      treeUntil = performance.now() + ttl;
+      frame.tree = {...result.tree, captured:at, source:result.frame_id};
+      renderInspector();
+      checkCommand();
+      feedback('控件树读取于 ' + at.toLocaleTimeString());
+    } catch (error) {
+      if (current() && mine()) $('treeState').textContent = '读取失败';
+      throw error;
+    }
+  });
+};
 function clearInspector() {
+  showTree(false);
+  treeUntil = 0;
+  $('treeState').removeAttribute('title');
   clearCopy();
   infoMode = false;
   for (const id of ['windowsDialog','clipboardDialog']) if ($(id).open) $(id).close();
@@ -51,7 +105,7 @@ function highlight(bounds) {
   const overlay = $('elementHighlight');
   overlay.hidden = true;
   const r = frame?.region;
-  if (!bounds || !r || !Number.isFinite(bounds.width) || !Number.isFinite(bounds.height)) return;
+  if (!bounds || !r || frame.tree?.source !== frame.frame_id || !Number.isFinite(bounds.width) || !Number.isFinite(bounds.height)) return;
   const left = Math.max(bounds.x - r.x, 0);
   const top = Math.max(bounds.y - r.y, 0);
   const right = Math.min(bounds.x + bounds.width - r.x, r.width);
@@ -124,7 +178,7 @@ function selectNode(node, row) {
     fill.onclick = () => {
       const action = {type:'element',element_id:node.id,action:select.value};
       if (select.value === 'set_value') action.value = '';
-      fillCommand(action);
+      fillCommand(action, observationRef(frame.tree.source));
     };
     bar.append(select,fill);
   } else bar.append(element('span','仅可观察','muted'));
@@ -194,16 +248,26 @@ function documentSummary(content, filter, query) {
   return summary.childElementCount ? summary : null;
 }
 
+function markSnapshot() {
+  if (!frame?.tree || frame.tree.source === frame.frame_id) return;
+  if (frame.tree.status === 'ok') $('treeState').textContent = '采集快照';
+  $('treeState').classList.remove('synced');
+  highlight(null);
+}
+
 function renderInspector(tree = frame?.tree) {
   selectNode(null);
   const allNodes = tree?.nodes || [];
   nodeIndex = new Map(allNodes.map(node => [node.id,node]));
   const status = {ok:'已同步',partial:'部分可见',unavailable:'不可用'};
-  $('treeState').textContent = tree ? status[tree.status] || '未读取' : '未观察';
+  $('treeState').textContent = tree ? status[tree.status] || '未读取' : '未读取';
+  if (tree?.captured) $('treeState').title = tree.captured.toLocaleString();
   $('treeState').classList.toggle('synced', tree?.status === 'ok');
+  if (tree) markSnapshot();
   $('treeTab').setAttribute('aria-pressed',String(!infoMode));
   $('infoTab').setAttribute('aria-pressed',String(infoMode));
-  $('windowTitle').title = $('windowTitle').textContent = tree?.window || '当前窗口';
+  const stamp = tree?.captured ? tree.captured.toLocaleTimeString() + ' · ' : '';
+  $('windowTitle').title = $('windowTitle').textContent = stamp + (tree?.window || '当前窗口');
   $('treeFilter').hidden = infoMode;
   $('infoFilter').hidden = !infoMode;
   $('treeList').replaceChildren();
@@ -239,7 +303,7 @@ function renderInspector(tree = frame?.tree) {
   $('treeHint').textContent = nodes.length ? '选择查看详情' : 'Windows UI Automation';
   $('inspectorEmpty').hidden = !!nodes.length || !!summary;
   if (!nodes.length && !summary) {
-    const [title, hint] = !tree ? ['等待获取画面','获取截图时同步读取当前窗口的可见控件'] :
+    const [title, hint] = !tree ? ['尚未读取','读取当前窗口的可见控件和内容'] :
       allNodes.length ? ['没有匹配项','请调整搜索或筛选条件'] :
       ['暂无可见控件','可使用屏幕预览或框选放大核对内容'];
     $('inspectorEmpty').querySelector('strong').textContent = title;
@@ -263,15 +327,16 @@ for (const button of all('[data-stop]')) button.onclick = () => {
   control('stop');
 };
 $('openLogs').onclick = () => { $('activity').showModal(); logs().catch(report); };
-$('openSettings').onclick = () => $('settings').showModal();
+$('openSettings').onclick = () => { initializeWait(); $('settings').showModal(); };
 $('windowsDialog').onclose = () => $('windowList').replaceChildren();
 $('openWindows').onclick = () => run(async current => {
+  const basis = observationRef();
   $('windowsDialog').showModal();
   $('windowHint').textContent = '正在读取窗口列表…';
   try {
     const {windows} = await api('windows');
     if (!current() || !$('windowsDialog').open || !mine()) return;
-    $('windowHint').textContent = windows.length ? (valid() ? '选择目标窗口填入命令，确认后点击执行。' : '请先获取截图，再执行窗口切换命令。') : '暂无可切换窗口';
+    $('windowHint').textContent = windows.length ? (valid(true) ? '选择目标窗口填入命令，确认后点击执行。' : '请等待画面同步后再切换窗口。') : '暂无可切换窗口';
     $('windowList').replaceChildren(...windows.map(w => {
       const li = document.createElement('li');
       const choose = element('button','','pickWindow');
@@ -280,7 +345,7 @@ $('openWindows').onclick = () => run(async current => {
       choose.onclick = () => {
         $('windowsDialog').close();
         setMode(true);
-        fillCommand({type:'window',window_id:w.window_id});
+        fillCommand({type:'window',window_id:w.window_id},basis);
       };
       li.append(choose);
       return li;

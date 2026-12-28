@@ -1,0 +1,131 @@
+{
+  "utc": "2026-12-28T07:10:59.313287+00:00",
+  "synthetic": true,
+  "resolution": [
+    800,
+    450
+  ],
+  "route": "WSS loopback",
+  "passed": true,
+  "idle": {
+    "wait_ms": 2300,
+    "capture_polls": 30,
+    "additional_images": 0
+  },
+  "blue_red_blue": {
+    "frames": [
+      {
+        "full": true,
+        "version": 1,
+        "color": "0000ff",
+        "base": null,
+        "bytes": 2110
+      },
+      {
+        "full": false,
+        "version": 2,
+        "color": "ff0000",
+        "base": 1,
+        "bytes": 290
+      },
+      {
+        "full": false,
+        "version": 3,
+        "color": "0000ff",
+        "base": 2,
+        "bytes": 290
+      }
+    ],
+    "red_ack_held_ms": 580,
+    "red_update_to_ack_release_ms": 633,
+    "release_to_confirmed_check_ms": 244
+  },
+  "manual": {
+    "elapsed_with_held_ack_ms": 393,
+    "new_captures": 1,
+    "discarded_decode": true,
+    "discarded_old_full": true,
+    "blocked_until_ack": true,
+    "old_observation": {
+      "http": 409,
+      "reason": "history_missing",
+      "status": null,
+      "completed": 0,
+      "receipt_ms": 5
+    },
+    "release_and_stop_enabled": true,
+    "coalesced_double_click": true,
+    "full_pixel_match": true
+  },
+  "crc32": {
+    "recovery_ms": 1701,
+    "paint_count": 1,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "base_frame_id": {
+    "recovery_ms": 2010,
+    "paint_count": 1,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "session_id": {
+    "recovery_ms": 1990,
+    "paint_count": 1,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "version": {
+    "recovery_ms": 2012,
+    "paint_count": 1,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "frame_id": {
+    "recovery_ms": 2010,
+    "paint_count": 1,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "decode": {
+    "recovery_ms": 4003,
+    "paint_count": 1,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "draw": {
+    "recovery_ms": 1991,
+    "paint_count": 1,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "ack_timeout": {
+    "recovery_ms": 3205,
+    "paint_count": 2,
+    "confirmed_full": true,
+    "full_pixel_match": true
+  },
+  "reconnect": {
+    "automatic_route": "HTTPS",
+    "recovery_ms": 189,
+    "late_ack_test_route": "WSS",
+    "late_ack_ignored": true,
+    "old_ack_with_same_version_ignored": true,
+    "next_delta_pixel_match": true
+  },
+  "target_changed_while_waiting": {
+    "http": 409,
+    "reason": "target_changed",
+    "status": null,
+    "completed": 0,
+    "receipt_ms": 188
+  },
+  "ack_before_dispatch": {
+    "http": 200,
+    "reason": null,
+    "status": "sent",
+    "completed": 1,
+    "receipt_ms": 194
+  },
+  "dispatches": 1
+}

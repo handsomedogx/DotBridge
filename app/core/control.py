@@ -25,7 +25,9 @@ from app.api.models import (
     Window,
 )
 from app.core.config import Settings
+from app.core.ice_trace import IceTrace
 from app.core.screen import Frame, capture_frame
+from app.core.targets import TargetRejected, target_region
 
 
 @dataclass(eq=False)
@@ -34,10 +36,13 @@ class Session:
     csrf: str
     expires: float
     receipts: dict[str, dict] = field(default_factory=dict, repr=False)
+    streaming: bool = True
+    ice_trace: IceTrace | None = field(default=None, repr=False)
+    turn_settings: Settings | None = field(default=None, repr=False)
 
 
 class Bridge:
-    def __init__(self, settings: Settings, adapter, clock):
+    def __init__(self, settings: Settings, adapter, clock, *, legacy_snapshots=False):
         self.config = settings
         self.adapter = adapter
         self.now = clock
@@ -55,6 +60,9 @@ class Bridge:
         self.window_choices: dict[str, dict] = {}
         self.window_until = 0
         self.copy_grant: tuple[str, int, float] | None = None
+        self.live = None
+        self.capture_factory = None
+        self.legacy_snapshots = legacy_snapshots
 
     def log(
         self, event: str, outcome="ok", *, elapsed_ms=None, image_bytes=0, reason=None
@@ -72,6 +80,12 @@ class Bridge:
         )
 
     def clear(self, reason: str):
+        if self.live:
+            self.live.stop()
+            self.live = None
+        if self.owner:
+            self.owner.ice_trace = None
+            self.owner.turn_settings = None
         self.active = None
         self.window_choices.clear()
         self.copy_grant = None
@@ -114,7 +128,10 @@ class Bridge:
             raise HTTPException(429, "session_limit")
         sid = secrets.token_urlsafe(32)
         session = Session(
-            origin, secrets.token_urlsafe(32), now + self.config.session_ttl
+            origin,
+            secrets.token_urlsafe(32),
+            now + self.config.session_ttl,
+            streaming=not self.legacy_snapshots,
         )
         self.sessions[sid] = session
         self.log("login")
@@ -158,6 +175,8 @@ class Bridge:
 
     def screen(self, session, options: Snapshot, *, observe=False):
         self.require_owner(session)
+        if session.streaming and not observe:
+            raise HTTPException(409, "stale_frame")
         if self.active:
             raise HTTPException(409, "in_progress")
         region = options.region.model_dump() if options.region else None
@@ -268,18 +287,24 @@ class Bridge:
         if self.active:
             raise HTTPException(409, "in_progress")
         frame = self.frame
-        if (
+        if session.streaming:
+            if not self.live or not hasattr(request, "actions"):
+                raise HTTPException(409, "stale_frame")
+            frame = self.live.checked(request.frame_id)
+        elif (
             frame is None
             or frame.id != request.frame_id
             or self.now() >= self.frame_until
         ):
             raise HTTPException(409, "stale_frame")
-        if not frame.matches(self.adapter.device()) or self.now() >= self.frame_until:
+        elif not frame.matches(self.adapter.device()) or self.now() >= self.frame_until:
             self.frame = None
             raise HTTPException(409, "stale_frame")
         # Validate the entire plan before the first irreversible input.
         for step in getattr(request, "actions", [action]):
-            self.resolve(frame, step)
+            target = self.resolve(frame, step)
+            if session.streaming:
+                self.live.verify_target(frame, step, target)
         self.copy_grant = None
         # Reserve before dispatch. A partially sent Windows input must never be retried.
         self.used[request.action_id] = self.now() + self.config.session_ttl
@@ -291,7 +316,7 @@ class Bridge:
             "total": len(request.actions) if hasattr(request, "actions") else 1,
             "physical": None,
             "elapsed_ms": 0,
-            "frame_id": None,
+            "frame_id": frame.id if session.streaming else None,
             "sent": None,
             "captured": False,
             "goal": "unverified",
@@ -299,7 +324,9 @@ class Bridge:
         }
         return frame
 
-    def dispatch(self, action: Step, frame: Frame, target, cancelled=None):
+    def dispatch(
+        self, action: Step, frame: Frame, target, cancelled=None, final_check=None
+    ):
         try:
             if isinstance(action, Click):
                 self.adapter.click(*target, action.button, action.count)
@@ -320,12 +347,23 @@ class Bridge:
             elif isinstance(action, Text):
                 self.adapter.type_text(action.text)
             elif isinstance(action, Element):
-                self.adapter.element(frame.focus, target, action.action, action.value)
+                if (
+                    final_check
+                    and getattr(self.adapter, "supports_element_final_check", False)
+                    is True
+                ):
+                    self.adapter.element(
+                        frame.focus, target, action.action, action.value, final_check
+                    )
+                else:
+                    self.adapter.element(
+                        frame.focus, target, action.action, action.value
+                    )
             elif isinstance(action, Window):
                 self.adapter.switch_window(target)
         except InterruptedError:
             raise HTTPException(409, "stopped") from None
-        except ValueError:
+        except ValueError as exc:
             reason = (
                 "element_changed"
                 if isinstance(action, Element)
@@ -333,6 +371,15 @@ class Bridge:
                 if isinstance(action, Window)
                 else "invalid_point"
             )
+            if frame.mode == "live":
+                if isinstance(action, Element) and str(exc) in (
+                    "element_occluded",
+                    "focus_changed",
+                ):
+                    reason = str(exc)
+                raise TargetRejected(
+                    reason, target_region(frame, action, target)
+                ) from None
             raise HTTPException(409, reason) from None
         except (OSError, RuntimeError):
             self.frame = None

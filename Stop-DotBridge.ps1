@@ -1,7 +1,19 @@
 [CmdletBinding(SupportsShouldProcess)]
-param([ValidateRange(1024, 65535)][int]$Port = 8765)
+param([ValidateRange(1024, 65535)][int]$Port = 18765)
 
 $ErrorActionPreference = 'Stop'
+if (-not $PSBoundParameters.ContainsKey('Port')) {
+    $settings = Join-Path $PSScriptRoot '.env'
+    $configured = $env:DOTBRIDGE_PORT
+    if (-not $configured -and (Test-Path -LiteralPath $settings)) {
+        foreach ($line in Get-Content -LiteralPath $settings) {
+            if ($line -match '^\s*DOTBRIDGE_PORT\s*=\s*["'']?(\d+)["'']?\s*(?:#.*)?$') {
+                $configured = $Matches[1]
+            }
+        }
+    }
+    if ($configured) { $Port = [int]$configured }
+}
 $listener = Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $Port -ErrorAction SilentlyContinue
 if (-not $listener) {
     Write-Output "No loopback listener on port $Port."

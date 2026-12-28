@@ -93,7 +93,7 @@ $('boxZoom').onclick = () => {
     feedback('已退出框选');
     return;
   }
-  if (!mine() || !frame || pending) return;
+  if (!valid() || pending) return;
   selecting = true;
   $('boxZoom').setAttribute('aria-pressed','true');
   $('picture').classList.add('selecting');
@@ -138,7 +138,7 @@ $('screen').onpointerup = event => {
   const right = Math.ceil(Math.max(from.x, to.x) * r.width);
   const bottom = Math.ceil(Math.max(from.y, to.y) * r.height);
   observeBounds({x:r.x + left, y:r.y + top, width:right-left, height:bottom-top});
-  feedback('已框选只读区域，操作帧保持不变');
+  feedback('已框选只读区域，实时画面仍会更新');
 };
 $('screen').onpointercancel = stopSelection;
 $('screen').addEventListener('click', event => {

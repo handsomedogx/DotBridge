@@ -1,0 +1,845 @@
+{
+  "utc": "2026-12-28T06:18:27.958754+00:00",
+  "version": "61",
+  "real": true,
+  "runs": [
+    {
+      "stage": "scroll",
+      "passed": true,
+      "route": "WSS",
+      "first_ms": 234,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "scroll",
+          "first_ms": 234
+        }
+      ],
+      "calibration_ms": 0.52,
+      "scroll": {
+        "offset": 5000,
+        "samples": 1401
+      },
+      "motion": {
+        "seconds": 5.006,
+        "wire_bytes": 7400773,
+        "image_bytes": 7358487,
+        "bytes_before_window": 96124,
+        "observed_bytes": 7400773,
+        "headers": 109,
+        "max_decode_pending": 1,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 7358487,
+        "elapsed_since_open_ms": 5280,
+        "total_bytes_since_open": 7496897,
+        "first_age_ms": 28.57,
+        "first_image_bytes": 95455,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 108,
+          "p50": 10.46,
+          "p95": 12.15,
+          "max": 13.53
+        },
+        "frames": 108,
+        "versions": 109,
+        "paint_fps": 21.573,
+        "full_frames": 0,
+        "codecs": {
+          "png": 108
+        },
+        "kbps": 11826.336,
+        "patches": 122,
+        "patch_area": {
+          "samples": 122,
+          "p50": 1047738.0,
+          "p95": 1047738,
+          "max": 1047738
+        },
+        "rectangles_top20": [
+          [
+            147,
+            168,
+            1333,
+            786,
+            62
+          ],
+          [
+            147,
+            168,
+            1333,
+            783,
+            3
+          ],
+          [
+            147,
+            168,
+            1333,
+            785,
+            3
+          ],
+          [
+            147,
+            177,
+            1333,
+            777,
+            3
+          ],
+          [
+            147,
+            179,
+            1333,
+            775,
+            3
+          ],
+          [
+            147,
+            168,
+            1333,
+            777,
+            2
+          ],
+          [
+            147,
+            168,
+            1333,
+            779,
+            2
+          ],
+          [
+            147,
+            168,
+            1333,
+            781,
+            2
+          ],
+          [
+            147,
+            171,
+            1333,
+            783,
+            2
+          ],
+          [
+            147,
+            175,
+            1333,
+            779,
+            2
+          ],
+          [
+            147,
+            182,
+            1333,
+            772,
+            2
+          ],
+          [
+            147,
+            184,
+            1333,
+            770,
+            2
+          ],
+          [
+            147,
+            168,
+            1333,
+            780,
+            2
+          ],
+          [
+            227,
+            201,
+            73,
+            28,
+            1
+          ],
+          [
+            331,
+            203,
+            286,
+            29,
+            1
+          ],
+          [
+            651,
+            200,
+            100,
+            27,
+            1
+          ],
+          [
+            147,
+            258,
+            1321,
+            5,
+            1
+          ],
+          [
+            227,
+            296,
+            69,
+            28,
+            1
+          ],
+          [
+            331,
+            295,
+            473,
+            32,
+            1
+          ],
+          [
+            147,
+            353,
+            1321,
+            5,
+            1
+          ]
+        ],
+        "patches_outside_clock": 122,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 6149198,
+        "budget_2mbps_excess_including_startup_bytes": 6176897
+      },
+      "pixel_match_size": [
+        1120,
+        633
+      ],
+      "recovery_ms": 65,
+      "lossless_marker": null,
+      "recovery": {
+        "seconds": 0.059,
+        "wire_bytes": 66774,
+        "image_bytes": 66417,
+        "bytes_before_window": 7496897,
+        "observed_bytes": 66774,
+        "headers": 1,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 7424904,
+        "elapsed_since_open_ms": 5346,
+        "total_bytes_since_open": 7563671,
+        "first_age_ms": 28.57,
+        "first_image_bytes": 95455,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 1,
+          "p50": 10.37,
+          "p95": 10.37,
+          "max": 10.37
+        },
+        "frames": 1,
+        "versions": 1,
+        "paint_fps": 17.007,
+        "full_frames": 0,
+        "codecs": {
+          "png": 1
+        },
+        "kbps": 9084.898,
+        "patches": 1,
+        "patch_area": {
+          "samples": 1,
+          "p50": 1038306,
+          "p95": 1038306,
+          "max": 1038306
+        },
+        "rectangles_top20": [
+          [
+            147,
+            168,
+            1321,
+            786,
+            1
+          ]
+        ],
+        "patches_outside_clock": 1,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 52074,
+        "budget_2mbps_excess_including_startup_bytes": 6227171
+      },
+      "idle": {
+        "seconds": 1.208,
+        "wire_bytes": 845,
+        "image_bytes": 0,
+        "bytes_before_window": 7563671,
+        "observed_bytes": 845,
+        "headers": 0,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 7424904,
+        "elapsed_since_open_ms": 6554,
+        "total_bytes_since_open": 7564516,
+        "first_age_ms": 28.57,
+        "first_image_bytes": 95455,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "frames": 0,
+        "versions": 0,
+        "paint_fps": 0.0,
+        "full_frames": 0,
+        "codecs": {},
+        "kbps": 5.596,
+        "patches": 0,
+        "patch_area": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "rectangles_top20": [],
+        "patches_outside_clock": 0,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 5926016
+      }
+    },
+    {
+      "stage": "drag",
+      "passed": true,
+      "route": "WSS",
+      "first_ms": 173,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "drag",
+          "first_ms": 173
+        }
+      ],
+      "calibration_ms": 0.46,
+      "drag": {
+        "moves": [
+          [
+            241,
+            39
+          ],
+          [
+            -241,
+            -39
+          ],
+          [
+            241,
+            39
+          ],
+          [
+            -241,
+            -39
+          ],
+          [
+            241,
+            39
+          ]
+        ]
+      },
+      "motion": {
+        "seconds": 5.104,
+        "wire_bytes": 8917069,
+        "image_bytes": 8874126,
+        "bytes_before_window": 96074,
+        "observed_bytes": 8917069,
+        "headers": 109,
+        "max_decode_pending": 1,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 8874126,
+        "elapsed_since_open_ms": 5320,
+        "total_bytes_since_open": 9013143,
+        "first_age_ms": 23.58,
+        "first_image_bytes": 95567,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 108,
+          "p50": 16.0,
+          "p95": 18.6,
+          "max": 19.87
+        },
+        "frames": 108,
+        "versions": 109,
+        "paint_fps": 21.162,
+        "full_frames": 0,
+        "codecs": {
+          "png": 108
+        },
+        "kbps": 13977.693,
+        "patches": 150,
+        "patch_area": {
+          "samples": 150,
+          "p50": 1416613.0,
+          "p95": 1418060,
+          "max": 1419040
+        },
+        "rectangles_top20": [
+          [
+            500,
+            0,
+            919,
+            34,
+            8
+          ],
+          [
+            500,
+            0,
+            919,
+            33,
+            5
+          ],
+          [
+            500,
+            0,
+            919,
+            28,
+            3
+          ],
+          [
+            246,
+            83,
+            1447,
+            979,
+            3
+          ],
+          [
+            233,
+            81,
+            1447,
+            979,
+            3
+          ],
+          [
+            220,
+            79,
+            1447,
+            979,
+            3
+          ],
+          [
+            115,
+            62,
+            1447,
+            979,
+            2
+          ],
+          [
+            128,
+            64,
+            1447,
+            979,
+            2
+          ],
+          [
+            141,
+            66,
+            1447,
+            979,
+            2
+          ],
+          [
+            163,
+            69,
+            1447,
+            980,
+            2
+          ],
+          [
+            264,
+            86,
+            1447,
+            979,
+            2
+          ],
+          [
+            277,
+            88,
+            1447,
+            979,
+            2
+          ],
+          [
+            290,
+            90,
+            1447,
+            979,
+            2
+          ],
+          [
+            303,
+            92,
+            1447,
+            979,
+            2
+          ],
+          [
+            316,
+            94,
+            1447,
+            980,
+            2
+          ],
+          [
+            329,
+            97,
+            1443,
+            978,
+            2
+          ],
+          [
+            501,
+            0,
+            918,
+            27,
+            2
+          ],
+          [
+            298,
+            92,
+            1447,
+            979,
+            2
+          ],
+          [
+            285,
+            90,
+            1447,
+            979,
+            2
+          ],
+          [
+            272,
+            88,
+            1447,
+            979,
+            2
+          ]
+        ],
+        "patches_outside_clock": 150,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 7641169,
+        "budget_2mbps_excess_including_startup_bytes": 7683143
+      },
+      "pixel_match_size": [
+        1120,
+        633
+      ],
+      "recovery_ms": 29,
+      "lossless_marker": null,
+      "recovery": {
+        "seconds": 0.023,
+        "wire_bytes": 1980,
+        "image_bytes": 1629,
+        "bytes_before_window": 9013143,
+        "observed_bytes": 1980,
+        "headers": 1,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 8875755,
+        "elapsed_since_open_ms": 5349,
+        "total_bytes_since_open": 9015123,
+        "first_age_ms": 23.58,
+        "first_image_bytes": 95567,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 1,
+          "p50": 1.32,
+          "p95": 1.32,
+          "max": 1.32
+        },
+        "frames": 1,
+        "versions": 1,
+        "paint_fps": 44.053,
+        "full_frames": 0,
+        "codecs": {
+          "png": 1
+        },
+        "kbps": 697.797,
+        "patches": 1,
+        "patch_area": {
+          "samples": 1,
+          "p50": 28489,
+          "p95": 28489,
+          "max": 28489
+        },
+        "rectangles_top20": [
+          [
+            500,
+            0,
+            919,
+            31,
+            1
+          ]
+        ],
+        "patches_outside_clock": 1,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 7677873
+      },
+      "idle": {
+        "seconds": 1.205,
+        "wire_bytes": 1396,
+        "image_bytes": 201,
+        "bytes_before_window": 9015123,
+        "observed_bytes": 1396,
+        "headers": 1,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 8875956,
+        "elapsed_since_open_ms": 6556,
+        "total_bytes_since_open": 9016519,
+        "first_age_ms": 23.58,
+        "first_image_bytes": 95567,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 1,
+          "p50": 0.99,
+          "p95": 0.99,
+          "max": 0.99
+        },
+        "frames": 1,
+        "versions": 1,
+        "paint_fps": 0.83,
+        "full_frames": 0,
+        "codecs": {
+          "png": 1
+        },
+        "kbps": 9.266,
+        "patches": 1,
+        "patch_area": {
+          "samples": 1,
+          "p50": 21114,
+          "p95": 21114,
+          "max": 21114
+        },
+        "rectangles_top20": [
+          [
+            501,
+            0,
+            918,
+            23,
+            1
+          ]
+        ],
+        "patches_outside_clock": 1,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 7377519
+      }
+    },
+    {
+      "stage": "video",
+      "passed": true,
+      "clip": {
+        "bytes": 1243223,
+        "width": 1280,
+        "height": 720
+      },
+      "route": "WSS",
+      "first_ms": 212,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "video",
+          "first_ms": 212
+        }
+      ],
+      "calibration_ms": 0.41,
+      "video": {
+        "decoded_frames": 136,
+        "paused": true
+      },
+      "motion": {
+        "seconds": 5.015,
+        "wire_bytes": 30717260,
+        "image_bytes": 30699151,
+        "bytes_before_window": 730424,
+        "observed_bytes": 30717260,
+        "headers": 40,
+        "max_decode_pending": 1,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 30699151,
+        "elapsed_since_open_ms": 5260,
+        "total_bytes_since_open": 31447684,
+        "first_age_ms": 69.41,
+        "first_image_bytes": 729578,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 40,
+          "p50": 34.8,
+          "p95": 38.08,
+          "max": 39.42
+        },
+        "frames": 40,
+        "versions": 40,
+        "paint_fps": 7.976,
+        "full_frames": 0,
+        "codecs": {
+          "png": 40
+        },
+        "kbps": 49000.614,
+        "patches": 40,
+        "patch_area": {
+          "samples": 40,
+          "p50": 1050096.0,
+          "p95": 1050096,
+          "max": 1050096
+        },
+        "rectangles_top20": [
+          [
+            147,
+            168,
+            1336,
+            786,
+            40
+          ]
+        ],
+        "patches_outside_clock": 40,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 29463510,
+        "budget_2mbps_excess_including_startup_bytes": 30132684
+      },
+      "pixel_match_size": [
+        1120,
+        633
+      ],
+      "recovery_ms": 173,
+      "lossless_marker": null,
+      "recovery": {
+        "seconds": 0.17,
+        "wire_bytes": 1489671,
+        "image_bytes": 1488939,
+        "bytes_before_window": 31447684,
+        "observed_bytes": 1489671,
+        "headers": 2,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 32188090,
+        "elapsed_since_open_ms": 5433,
+        "total_bytes_since_open": 32937355,
+        "first_age_ms": 69.41,
+        "first_image_bytes": 729578,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 2,
+          "p50": 38.59,
+          "p95": 41.87,
+          "max": 41.87
+        },
+        "frames": 2,
+        "versions": 2,
+        "paint_fps": 11.779,
+        "full_frames": 0,
+        "codecs": {
+          "png": 2
+        },
+        "kbps": 70184.735,
+        "patches": 2,
+        "patch_area": {
+          "samples": 2,
+          "p50": 1050096.0,
+          "p95": 1050096,
+          "max": 1050096
+        },
+        "rectangles_top20": [
+          [
+            147,
+            168,
+            1336,
+            786,
+            2
+          ]
+        ],
+        "patches_outside_clock": 2,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 1447221,
+        "budget_2mbps_excess_including_startup_bytes": 31579105
+      },
+      "idle": {
+        "seconds": 1.208,
+        "wire_bytes": 830,
+        "image_bytes": 0,
+        "bytes_before_window": 32937355,
+        "observed_bytes": 830,
+        "headers": 0,
+        "max_decode_pending": 0,
+        "broken_base": 0,
+        "resets": 0,
+        "extra_image_bytes_since_first": 32188090,
+        "elapsed_since_open_ms": 6642,
+        "total_bytes_since_open": 32938185,
+        "first_age_ms": 69.41,
+        "first_image_bytes": 729578,
+        "first_codec": "png",
+        "frame_age_ms": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "frames": 0,
+        "versions": 0,
+        "paint_fps": 0.0,
+        "full_frames": 0,
+        "codecs": {},
+        "kbps": 5.497,
+        "patches": 0,
+        "patch_area": {
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "rectangles_top20": [],
+        "patches_outside_clock": 0,
+        "skipped_age_samples": 0,
+        "profiles": [],
+        "congested_samples": 0,
+        "metric_samples": 0,
+        "budget_2mbps_excess_bytes": 0,
+        "budget_2mbps_excess_including_startup_bytes": 31277685
+      }
+    }
+  ]
+}

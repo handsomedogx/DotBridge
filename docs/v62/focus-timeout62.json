@@ -1,0 +1,52 @@
+{
+  "utc": "2026-12-28T06:32:36.110172+00:00",
+  "version": "62",
+  "real": true,
+  "requested_seconds": 60,
+  "runs": [
+    {
+      "stage": "calculator",
+      "actions": [],
+      "dispatches": 0,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "visible_ms": {
+        "samples": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "passed": false,
+      "failure": "TimeoutError",
+      "source": "bench62_controls.py",
+      "line": 121
+    },
+    {
+      "stage": "edge",
+      "actions": [],
+      "dispatches": 0,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "visible_ms": {
+        "samples": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "passed": false,
+      "failure": "TimeoutError",
+      "source": "bench62_controls.py",
+      "line": 197
+    }
+  ]
+}

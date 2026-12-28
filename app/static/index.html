@@ -3,10 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DotBridge · Windows 远程控制台</title>
+  <title>DotBridge V6.3 · Windows 远程控制台</title>
   <link rel="icon" href="/static/mark.svg">
   <link rel="stylesheet" href="/static/style.css">
   <script defer src="/static/transport.js"></script>
+  <script defer src="/static/live.js"></script>
+  <script defer src="/static/diagnostics.js"></script>
   <script defer src="/static/app.js"></script>
   <script defer src="/static/commands.js"></script>
   <script defer src="/static/observe.js"></script>
@@ -16,7 +18,6 @@
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></symbol>
-    <symbol id="camera" viewBox="0 0 24 24"><path d="M4 6h3l2-3h6l2 3h3q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
     <symbol id="pointer" viewBox="0 0 24 24"><path d="M4 3l17 8-7 2 5 6-3 2-5-6-3 6Z"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5M8 21H3v-5"/></symbol>
@@ -29,17 +30,21 @@
     <symbol id="windows" viewBox="0 0 24 24"><rect x="7" y="3" width="15" height="13" rx="2"/><path d="M7 8H2v13h15v-5M7 7h15"/></symbol>
     <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h6m5 0h7M3 17h10m5 0h3"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
     <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="signal" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+    <symbol id="sync" viewBox="0 0 24 24"><path d="M20 4v6h-6M4 20v-6h6M4.6 9a8 8 0 0 1 14.7-1L20 10M4 14l.7 2a8 8 0 0 0 14.7-1"/></symbol>
   </svg>
   <header>
     <div class="bar">
       <span class="brand"><img src="/static/mark.svg" width="32" height="32" alt="">DotBridge</span>
-      <span class="subtitle">Windows 远程控制台</span>
+      <span class="subtitle">Windows 工作台 · V6.3</span>
       <div id="modes" class="segment" role="group" aria-label="操作模式" hidden>
         <button id="aiMode" aria-pressed="true">AI 模式</button>
         <button id="manualMode" aria-pressed="false">人工模式</button>
       </div>
       <span class="spacer"></span>
       <div id="tools" hidden>
+        <button id="compatMode" aria-pressed="false" hidden><span aria-hidden="true"></span>兼容模式</button>
+        <button id="openDiagnostics" class="plain" aria-haspopup="dialog" aria-controls="diagnostics"><svg><use href="#signal"/></svg>连接诊断</button>
         <button id="openWindows" class="plain" aria-haspopup="dialog"><svg><use href="#windows"/></svg>窗口列表</button>
         <button id="openLogs" class="plain" aria-haspopup="dialog"><svg><use href="#history"/></svg>操作日志</button>
         <button id="openSettings" class="plain" aria-haspopup="dialog"><svg><use href="#sliders"/></svg>设置</button>
@@ -70,10 +75,17 @@
     <div class="device">
       <div class="win" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div>
-        <div class="row"><strong id="machine"></strong><span class="online" id="online">在线</span></div>
+        <div class="row"><strong id="machine"></strong><span class="online" id="online">控制在线</span></div>
         <div id="spec"></div>
       </div>
       <div class="spacer"></div>
+      <label id="profilePicker" hidden>画面模式
+        <select id="streamProfile" aria-label="画面模式">
+          <option value="ai" selected>AI 节流 · 2 Mbps</option>
+          <option value="balanced">平衡 · 4 Mbps</option>
+          <option value="smooth">流畅 · 8 Mbps</option>
+        </select>
+      </label>
       <button id="readClipboard" hidden>读取本次复制</button>
       <span id="lease"></span>
       <button id="acquire" class="accent">获取控制权</button>
@@ -83,56 +95,58 @@
     <div class="workspace">
       <section id="preview" class="panel">
         <div class="toolbar">
-          <h2><svg><use href="#monitor"/></svg>屏幕预览</h2>
+          <h2><svg><use href="#monitor"/></svg>实时桌面</h2>
           <span id="gestureMode">直接操作</span>
           <div class="spacer"></div>
-          <select id="mode" aria-label="截图清晰度">
-            <option value="auto">自适应</option><option value="raw">原始分辨率</option>
-          </select>
-          <select id="area" aria-label="截图范围">
-            <option value="all">整个屏幕</option><option value="region">指定区域</option>
-          </select>
-          <button id="capture" class="primary"><svg><use href="#camera"/></svg>获取截图</button>
-        </div>
-        <div id="region" hidden>
-          <label>起点 X<input id="rx" type="number"></label>
-          <label>起点 Y<input id="ry" type="number"></label>
-          <label>宽度<input id="rw" type="number" min="1"></label>
-          <label>高度<input id="rh" type="number" min="1"></label>
-          <span>物理像素</span>
+          <span id="captureState" role="status" data-state="idle">未连接</span>
+          <div id="streamStats" role="group" aria-label="画面通道统计" hidden>
+            <span id="streamRoute"></span>
+            <span id="streamDelay"></span>
+            <span id="streamFps"></span>
+            <span id="streamAge"></span>
+            <span id="streamRate"></span>
+            <span id="streamTotal"></span>
+          </div>
+          <button id="syncLatest" title="重新采集整个桌面并替换实时画面" hidden disabled><svg aria-hidden="true"><use href="#sync"/></svg>同步最新画面</button>
+          <button id="readTree" class="accent" aria-controls="inspector" aria-expanded="false" disabled><svg><use href="#tree"/></svg>读取控件树</button>
         </div>
         <div id="viewport">
           <div id="empty">
             <div class="reticle"><svg><use href="#monitor"/></svg></div>
-            <h3>等待获取截图</h3>
+            <h3>等待连接桌面</h3>
             <p id="prompt"></p>
           </div>
           <div id="picture" hidden>
-            <img id="screen" alt="当前 Windows 桌面截图，可直接单击、右击或滚动" draggable="false">
+            <canvas id="screen" role="img" aria-label="实时 Windows 桌面，可直接单击、右击、拖拽或滚动"></canvas>
+            <canvas id="pointerCanvas" aria-hidden="true"></canvas>
             <span id="marker" hidden></span>
+            <span id="rejectedTarget" hidden></span>
+            <span id="rejectedChange" hidden></span>
             <span id="elementHighlight" hidden></span>
             <span id="selection" hidden></span>
           </div>
         </div>
         <output id="frameNotice" hidden></output>
+        <output id="refusalNotice"></output>
         <div class="foot">
-          <span id="details">尚无截图</span>
-          <span id="expires"></span>
+          <span id="details">未收到画面</span>
+          <span id="version"></span>
           <div class="spacer"></div>
           <button class="plain" id="boxZoom" aria-pressed="false" title="拖动框选区域，打开只读原图"><svg><use href="#crop"/></svg>框选放大</button>
-          <button class="plain" id="openHD">高清观察</button>
+          <button class="plain" id="openHD" title="查看只读原图，保留当前实时画面">高清观察</button>
           <button id="smaller" class="plain" aria-label="缩小" title="缩小">−</button>
-          <button id="fit" class="plain" title="适应窗口" aria-label="适应窗口">100%</button>
+          <button id="fit" class="plain" title="适应窗口" aria-label="适应窗口">适应</button>
           <button id="larger" class="plain" aria-label="放大" title="放大">+</button>
           <button id="fullscreen" class="plain"><svg><use href="#expand"/></svg>全屏</button>
           <button class="danger" id="fullStop">停止控制</button>
         </div>
       </section>
-      <aside class="panel" id="inspector" aria-label="当前窗口结构">
+      <aside class="panel" id="inspector" aria-label="当前窗口结构" hidden>
         <div class="inspectTabs">
           <button id="treeTab" aria-pressed="true"><svg><use href="#tree"/></svg>控件树</button>
           <button id="infoTab" aria-pressed="false"><svg><use href="#info"/></svg>业务信息</button>
-          <output id="treeState" class="spacer">未观察</output>
+          <output id="treeState" class="spacer">未读取</output>
+          <button id="closeTree" aria-label="收起控件树" title="收起控件树">×</button>
         </div>
         <div id="windowTitle">当前窗口</div>
         <div class="inspectTools">
@@ -147,14 +161,14 @@
             <option value="all">全部内容</option><option value="article">正文</option><option value="text">文字</option><option value="heading">标题</option><option value="price">价格</option><option value="link">链接</option><option value="image">图片</option>
           </select>
         </div>
-        <div id="inspectorEmpty"><svg><use href="#tree"/></svg><strong>等待获取画面</strong><p>获取截图时同步读取当前窗口的可见控件</p></div>
+        <div id="inspectorEmpty"><svg><use href="#tree"/></svg><strong>尚未读取</strong><p>按需读取当前窗口的可见控件</p></div>
         <ol id="treeList" aria-label="可见控件树" hidden></ol>
         <ol id="infoList" aria-label="可见业务信息" hidden></ol>
         <section id="nodeDetail" aria-label="控件详情" hidden></section>
         <div class="inspectFooter"><output id="treeCount">0 个控件</output><span id="treeHint">Windows UI Automation</span></div>
       </aside>
       <aside id="manualPanel" class="panel actions" aria-label="人工操作" hidden>
-        <div class="toolbar"><h2><svg><use href="#pointer"/></svg>人工操作</h2><span class="muted">点选坐标后执行</span></div>
+        <div class="toolbar"><h2><svg><use href="#pointer"/></svg>人工操作</h2><button class="accent" id="confirmManual" hidden>已核对当前目标</button></div>
           <nav aria-label="动作类型">
             <button data-tab="mouse" aria-pressed="true">鼠标</button>
             <button data-tab="keyboard" aria-pressed="false">键盘</button>
@@ -165,7 +179,7 @@
               <label>图片 X<input id="x" type="number" min="0" placeholder="选择横坐标"></label>
               <label>图片 Y<input id="y" type="number" min="0" placeholder="选择纵坐标"></label>
             </div>
-            <div id="physical">点击截图选点，或输入图片坐标</div>
+            <div id="physical">在画面上选点，或输入画面坐标</div>
             <div class="buttons">
               <button class="accent" data-click="left">单击</button><button data-click="double">双击</button><button data-click="right">右击</button>
             </div>
@@ -210,11 +224,11 @@
           <button class="plain" id="example" aria-haspopup="dialog" aria-controls="examples">示例与参数</button>
         </div>
         <textarea id="command" rows="3" autocomplete="off" spellcheck="false" placeholder='{"type":"click","x":800,"y":600}' maxlength="16384" aria-describedby="validation"></textarea>
-        <div class="row"><output id="validation" for="command" aria-live="polite">可填入单个动作或最多 8 步的数组</output><button class="primary" id="executeCommand" disabled>执行命令<svg><use href="#arrow"/></svg></button></div>
+        <div class="row"><output id="validation" for="command" aria-live="polite">可填入单个动作或最多 8 步的数组</output><button class="accent" id="confirmFrame" hidden>已核对当前目标</button><button class="primary" id="executeCommand" disabled>执行命令<svg><use href="#arrow"/></svg></button></div>
       </section>
         <section id="receipt" class="panel" aria-label="操作回执" aria-live="polite">
           <div class="row receiptHead"><h2><svg><use href="#history"/></svg>操作回执</h2>
-            <span id="sentStatus">发送 —</span><span id="capturedStatus">画面 —</span><span id="goalStatus">目标未核实</span>
+            <span id="sentStatus">发送 —</span><span id="goalStatus">目标未核实</span>
           </div>
           <div class="summary"><strong id="outcome">等待操作</strong><span id="timing">耗时 —</span><span id="bytes">传输 —</span>
             <button id="showLookup" aria-expanded="false" aria-controls="lookup" class="plain">查询动作状态</button>
@@ -224,21 +238,78 @@
               <label for="lookupId">action_id</label>
               <input id="lookupId" type="text" spellcheck="false" autocomplete="off" maxlength="36" required placeholder="输入动作 UUID">
               <button class="accent" id="lookupAction" type="submit">查询回执</button>
-              <button id="verifyFrame" type="button">截图核对</button>
             </form>
             <output id="lookupStatus" for="lookupId"></output>
           </div>
           <div id="feedback" role="status"></div>
-          <dl>
+          <button class="accent" id="resumeInput" hidden>已核对画面，恢复操作</button>
+          <details id="receiptDetail"><summary>动作与画面详情</summary>
+          <dl aria-live="off">
             <div><dt>action_id</dt><dd id="actionId">—</dd></div>
-            <div><dt>frame_id</dt><dd id="frameId">—</dd></div>
-            <div><dt>原屏 / 图片</dt><dd id="dimensions">—</dd></div>
+            <div><dt>操作依据</dt><dd id="basisId">—</dd></div>
+            <div><dt>当前帧 ID</dt><dd id="frameId">—</dd></div>
+            <div><dt>原屏 / 画面</dt><dd id="dimensions">—</dd></div>
             <div><dt>实际坐标</dt><dd id="actual">—</dd></div>
-            <div><dt>截图区域</dt><dd id="bounds">—</dd></div>
-            <div><dt>图像大小</dt><dd id="imageSize">—</dd></div>
-          </dl>
+            <div><dt>桌面区域</dt><dd id="bounds">—</dd></div>
+            <div><dt>本次更新</dt><dd id="imageSize">—</dd></div>
+          </dl></details>
         </section>
     </div>
+    <dialog id="diagnostics" class="utility" aria-labelledby="diagnosticTitle">
+      <div class="toolbar">
+        <h2 id="diagnosticTitle"><svg><use href="#signal"/></svg>连接诊断</h2>
+        <span class="spacer"></span>
+        <button class="danger" data-stop>停止控制</button><button data-close>关闭诊断</button>
+      </div>
+      <div class="diagnosticBody">
+        <div class="row">
+          <label for="connectionMode">画面连接</label>
+          <select id="connectionMode" aria-describedby="diagnosticConfig">
+            <option value="auto">自动</option>
+            <option value="compat" disabled hidden>兼容模式 · WSS / HTTPS</option>
+            <option value="https" disabled hidden>仅 HTTPS 差分</option>
+            <option value="udp">强制 TURN · UDP</option>
+            <option value="tcp">强制 TURN · TCP</option>
+            <option value="tls">强制 TURN · TLS</option>
+          </select>
+          <button id="applyConnection" class="accent">应用设置</button>
+          <span class="spacer"></span>
+          <output id="diagnosticStage" role="status">未连接</output>
+        </div>
+        <div id="diagnosticConfig"></div>
+        <section class="quality" aria-label="实时传输指标">
+          <dl class="connectionHealth">
+            <div><dt>控制连接</dt><dd id="diagControl">—</dd></div>
+            <div><dt>画面连接</dt><dd id="diagChannel">—</dd></div>
+            <div><dt>桌面捕获</dt><dd id="diagCapture">—</dd></div>
+            <div><dt>画面新鲜度</dt><dd id="diagFresh">—</dd></div>
+          </dl>
+          <dl class="qualityStats">
+            <div><dt>当前上行</dt><dd id="diagUp">—</dd></div>
+            <div><dt>本次累计</dt><dd id="diagBytes">—</dd></div>
+            <div><dt>捕获帧率</dt><dd id="diagCaptureFps">—</dd></div>
+            <div><dt>接收帧率</dt><dd id="diagReceiveFps">—</dd></div>
+            <div><dt>当前帧龄</dt><dd id="diagAge">—</dd></div>
+            <div><dt>编码耗时</dt><dd id="diagEncode">—</dd></div>
+            <div><dt>排队字节</dt><dd id="diagQueue">—</dd></div>
+            <div><dt>待确认帧</dt><dd id="diagUnacked">—</dd></div>
+            <div><dt>合并 / 跳过</dt><dd id="diagSkip">—</dd></div>
+            <div><dt>实际编码</dt><dd id="diagCodec">—</dd></div>
+          </dl>
+          <div class="row"><span id="diagBudget"></span><span id="diagScale"></span>
+            <span id="diagQuality"></span><span id="diagPressure"></span></div>
+          <div id="diagLegend">帧龄从采集时刻估算。静止时帧龄持续增加，捕获和通道探测仍可确认画面有效。</div>
+        </section>
+        <div id="diagnosticFailure" hidden></div>
+        <div class="row">
+          <span id="diagnosticCount"></span>
+          <output id="diagnosticNotice" role="status"></output>
+          <button id="copyDiagnostics" disabled>复制诊断记录</button>
+        </div>
+        <textarea readonly hidden id="diagnosticText" aria-label="待复制的诊断记录"></textarea>
+        <ol id="diagnosticEvents" aria-label="最近 120 条连接记录" tabindex="0"></ol>
+      </div>
+    </dialog>
     <dialog id="activity" class="utility" aria-labelledby="logTitle">
       <div class="toolbar">
         <h2 id="logTitle"><svg><use href="#history"/></svg>操作日志</h2><span class="spacer"></span>
@@ -252,10 +323,9 @@
         <button class="danger" data-stop>停止控制</button><button data-close>关闭设置</button>
       </div>
       <div class="settings">
-        <label class="toggle"><input type="checkbox" id="autoRefresh" checked>动作后截图</label><span id="autoNote">按需回图</span>
-        <label>等待界面更新<input id="waitMs" type="number" value="150" min="0" max="1000" required>毫秒</label>
+        <label>批量步骤与预期校验间隔<input id="waitMs" type="number" value="150" min="0" max="1000" step="1" autocomplete="off" required>毫秒</label>
       </div>
-      <p>每次动作默认回传一张新图及控件树。关闭后需手动获取新画面。</p>
+      <p>操作完成后，桌面会自动显示变化。填写 expect 时，系统会按需读取控件并核对预期。</p>
     </dialog>
     <dialog id="windowsDialog" class="utility" aria-labelledby="windowsTitle">
       <div class="toolbar"><h2 id="windowsTitle"><svg><use href="#windows"/></svg>窗口列表</h2><span class="spacer"></span>

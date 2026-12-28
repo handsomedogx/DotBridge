@@ -1,0 +1,134 @@
+{
+  "utc": "2026-12-28T06:25:47.865625+00:00",
+  "version": "62",
+  "real": true,
+  "requested_seconds": 15,
+  "runs": [
+    {
+      "stage": "wallpaper",
+      "no_webcodecs": true,
+      "route": "WSS",
+      "first_ms": 403,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "wallpaper",
+          "first_ms": 403
+        }
+      ],
+      "clock_sync_rtt_ms": 0.457,
+      "seconds": 15.006,
+      "wire_bytes": 2441422,
+      "image_bytes": 2399318,
+      "bytes_before_window": 361568,
+      "observed_bytes": 2441422,
+      "headers": 27,
+      "max_decode_pending": 1,
+      "broken_base": 0,
+      "resets": 0,
+      "extra_image_bytes_since_first": 2665484,
+      "elapsed_since_open_ms": 17440,
+      "total_bytes_since_open": 2802990,
+      "first_age_ms": 194.58,
+      "first_image_bytes": 88622,
+      "first_codec": "webp",
+      "frame_age_ms": {
+        "samples": 27,
+        "p50": 84.08,
+        "p95": 117.19,
+        "max": 117.94
+      },
+      "frames": 27,
+      "versions": 27,
+      "paint_fps": 1.799,
+      "full_frames": 0,
+      "codecs": {
+        "webp": 27
+      },
+      "kbps": 1301.588,
+      "patches": 27,
+      "patch_area": {
+        "samples": 27,
+        "p50": 2073600,
+        "p95": 2073600,
+        "max": 2073600
+      },
+      "rectangles_top20": [
+        [
+          0,
+          0,
+          1920,
+          1080,
+          27
+        ]
+      ],
+      "patches_outside_clock": 27,
+      "skipped_age_samples": 0,
+      "capture_fps": {
+        "samples": 60,
+        "p50": 12.8,
+        "p95": 13.2,
+        "max": 13.2
+      },
+      "queue_bytes": {
+        "samples": 60,
+        "p50": 0.0,
+        "p95": 0,
+        "max": 89785
+      },
+      "unacked": {
+        "samples": 60,
+        "p50": 0.0,
+        "p95": 0,
+        "max": 1
+      },
+      "merged": {
+        "samples": 60,
+        "p50": 107.5,
+        "p95": 180,
+        "max": 188
+      },
+      "skipped": {
+        "samples": 60,
+        "p50": 0.0,
+        "p95": 0,
+        "max": 0
+      },
+      "encode_ms": {
+        "samples": 60,
+        "p50": 39.47,
+        "p95": 47.5,
+        "max": 51.58
+      },
+      "budget_bps": {
+        "samples": 60,
+        "p50": 2000000.0,
+        "p95": 2000000,
+        "max": 2000000
+      },
+      "scale": {
+        "samples": 60,
+        "p50": 0.75,
+        "p95": 0.75,
+        "max": 0.75
+      },
+      "ack_age_ms": {
+        "samples": 60,
+        "p50": 373.5,
+        "p95": 617,
+        "max": 660
+      },
+      "profiles": [
+        "ai"
+      ],
+      "congested_samples": 0,
+      "metric_samples": 60,
+      "budget_2mbps_excess_bytes": 0,
+      "budget_2mbps_excess_including_startup_bytes": 0,
+      "passed": true
+    }
+  ]
+}
