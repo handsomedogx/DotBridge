@@ -57,13 +57,22 @@ uv pip install -r requirements-dev.txt
 
 本机使用回环 HTTP。外网工作台、登录、信令、控件和输入走 Cloudflare Tunnel HTTPS。按需使用 `--tunnel` 创建临时入口，或配置 `DOTBRIDGE_CF_HOSTNAME` 与 `DOTBRIDGE_CF_TUNNEL_TOKEN` 后使用 `--named-tunnel`。共用固定入口时只启动一个版本。仅需验证公网信令时可运行报告中的合成工具，它不会读取 Windows 桌面。
 
-WebRTC 独立协商。配置 `DOTBRIDGE_STUN_URL` 可发现公网映射地址，TURN 使用 `DOTBRIDGE_TURN_URL`、`DOTBRIDGE_TURN_USER`、`DOTBRIDGE_TURN_CREDENTIAL`。临时凭据可另填 `DOTBRIDGE_TURN_EXPIRES_AT`（Unix 秒）。过期后不再发放旧凭据，新连接仍可直连。更换凭据后需重启该测试进程。TURN 凭据只发给独占控制者的浏览器。
+WebRTC 独立协商。配置 `DOTBRIDGE_STUN_URL` 可发现公网映射地址，TURN 使用 `DOTBRIDGE_TURN_URL`、`DOTBRIDGE_TURN_USER`、`DOTBRIDGE_TURN_CREDENTIAL`。服务商支持时可加入 `DOTBRIDGE_TURN_TCP_URL`（turn:、transport=tcp）和 `DOTBRIDGE_TURN_TLS_URL`（turns:、transport=tcp），使用服务商给出的主机、端口和同组凭据。临时凭据可另填 `DOTBRIDGE_TURN_EXPIRES_AT`（Unix 秒）。过期后不再发放旧凭据，默认模式仍可直连。更换凭据后需重启该测试进程。TURN 凭据只发给独占控制者的浏览器。
 
 `DOTBRIDGE_ICE_POLICY=all` 时工作台先直连，本机地址只收集 host，远程使用 STUN。如果通道中断，或应答后 6 秒仍未连通，客户端重新协商并尝试 TURN。显式配置 `relay` 时始终强制双方使用中继。工作台按已选 ICE 候选对显示路径和协议，另显示数据通道 RTT、帧率、桌面上行速率和本次连接累计字节。悬停可查看候选类型、ICE RTT、统计口径与中继到期时间。没有选中候选对时不推测路径。
 
 在独立临时工作台中验证回退，可执行 `python -m tools.check_ice`。加 `--public` 使用本工作区的公网 TURN，默认使用回环测试中继。流程会在初次直连后主动断开数据通道，核对自动恢复的全帧和后续补丁。若要模拟首次直连就不可用，可加 `--blocked`，它会从首次信令中移除直连候选。只传输合成画面，不抢占正在运行的工作台租约。
 
 POST 仅接受同源 JSON，正文上限 32 KiB。登录外需要会话 Cookie 及 `X-CSRF-Token`。外网 Cookie 使用 Secure、HttpOnly、SameSite=Strict。登录失败 60 秒内达 8 次会限流。使用者拥有当前 Windows 用户的桌面操作能力，只授权可信的人。锁屏、安全桌面、旋转输出、受保护图像或高权限窗口可能无法捕获或操作。同一浏览器只开一个控制标签页，避免相互替换连接。其他桌面工具也可能改变前台和鼠标位置。
+
+### 跨网连接诊断
+
+1. 刷新页面并登录，点工具栏的 **连接诊断**。可在接管前选择 **强制 TURN · TCP** 或其他协议，点 **应用设置**，关闭弹窗再获取控制权。已有控制权时点 **应用并重连**。切换不续租，断线不重发输入。
+2. 强制模式只尝试所选中继，失败后保留记录。检查双方是否取得 relay 候选、IPv4/IPv6 能否配对、ICE 是否收到应答，然后核对 DTLS、DataChannel、第一片图像、首帧绘制和确认。若提示未提供 RTCPeerConnection，浏览器环境无法建立画面通道。0 B 或 HTTP 登录成功都不足以判定具体原因。
+3. 保持控制时也能用弹窗中的 **停止控制** 急停。可在释放控制后重新打开弹窗，点 **复制诊断记录**，退出登录前保存本轮结果。记录只保留最近 120 条，未包含候选 IP、SDP、口令、屏幕内容或命令文本。桌面侧日志使用独立的短追踪编号。
+4. 恢复日常使用时选择 **自动** 并应用。中继协议指客户端到 TURN 的连接，ICE 候选本身仍可能标作 UDP。协议已配置不代表实际可达。
+
+[独立 TURN 探测与工作台验收](tools/turn/README.md) · [诊断与跨网复测记录](docs/ice-diagnostics.md)
 
 ## HTTP 接口
 
@@ -75,6 +84,8 @@ POST 仅接受同源 JSON，正文上限 32 KiB。登录外需要会话 Cookie �
 | GET `/status`、`/logs` | 设备、租约、已确认帧、CSRF 或最近 80 条操作日志 |
 | POST `/control/acquire`、`/control/release`、`/control/stop` | 申请、续期、释放或紧急停止 |
 | POST `/live/config`、`/live/offer` | 获取 ICE 配置，用 `{sdp}` 交换 WebRTC 应答与流会话标识 |
+| POST `/live/prepare`、`/live/cancel` | 在桌面端预分配指定协议的 TURN 候选，或放弃尚未使用的预留 |
+| GET `/live/diagnostics` | 仅控制者读取自己最近一次协商的桌面端记录，读取不续租 |
 | POST `/tree` | 提交 `frame_id`，返回当前控件、窗口标识、时间和有效期 |
 | POST `/observe`、GET `/frames/{frame_id}` | 提交可选物理 `region`，经再次鉴权取只读 PNG |
 | GET `/windows`、POST `/clipboard` | 按需列出窗口或凭显式复制动作 ID 读取一次对应版本 |

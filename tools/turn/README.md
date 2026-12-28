@@ -1,4 +1,19 @@
-# 本机 TURN 测试
+# TURN 测试
+
+## 公网独立检查
+
+以下命令读取 V6 的 `.env`，每次只测一个已配置的协议。使用有效的测试凭据，注意试用分配额度和到期时间。可以把最后的参数改为 `udp`。
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m tools.turn.probe tcp
+.\.venv\Scripts\python.exe -X utf8 -m tools.turn.probe tls
+.\.venv\Scripts\python.exe -X utf8 -m tools.turn.verify tcp
+.\.venv\Scripts\python.exe -X utf8 -m tools.turn.verify tls
+```
+
+`probe` 分别检查桌面侧 TCP 连接、TLS 握手（仅 TLS）、TURN 分配与关闭，每个阶段独立计时。分配成功不能证明浏览器能收到画面。`verify` 用随机回环端口和临时工作台，在 Edge 的连接诊断界面强制选择协议，测试双方候选、通道、首帧和自动补丁；测试仅使用生成的像素。输出已移除候选地址和凭据。临时中继资源紧张时，避免连续申请。
+
+## 回环夹具
 
 需要 Go 1.24 或更高版本、系统 Microsoft Edge 和项目开发依赖。在 V6 根目录运行。夹具每次构建临时服务，只监听 127.0.0.1 的随机端口。转发套接字同样绑定回环，只接受同一回环地址作为对端。测试凭据每次随机生成，经管道传入。退出上下文或父进程关闭管道后，服务随即退出。
 

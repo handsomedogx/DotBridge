@@ -86,7 +86,7 @@ function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, pro
   // Only a selected pair establishes the route. A configured TURN URL alone says nothing about it.
   const knownPair = candidates?.length === 2 && candidates.every(Boolean);
   const mode = !knownPair ? '' : route === 'TURN' ? 'TURN 中继' : route === '直连' ? '直连' : '';
-  const transport = route === 'TURN' && relayProtocol ? relayProtocol : protocol;
+  const transport = route === 'TURN' ? relayProtocol : protocol;
   $('streamRoute').textContent = mode ?
     [mode, transport?.toUpperCase()].filter(Boolean).join(' ') :
     state === 'connecting' ? '协商中' : '路径未知';

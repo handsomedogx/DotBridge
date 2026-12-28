@@ -80,8 +80,8 @@ class ConnectionDiagnostics {
       !!select.selectedOptions[0]?.disabled || typeof live.setMode !== 'function';
     apply.textContent = streaming ? '应用并重连' : '应用设置';
     const config = supported ?
-      (supported.length ? '可用 TURN ' + supported.join(' / ').toUpperCase() : '未配置 TURN') :
-      '连接时读取可用协议';
+      (supported.length ? '已配置 TURN ' + supported.join(' / ').toUpperCase() : '无有效 TURN 配置') :
+      '连接时读取协议配置';
     const mode = this.mode === 'auto' ? '自动' : '强制 TURN ' + this.mode.toUpperCase();
     $('diagnosticConfig').textContent = [
       '当前模式 ' + mode, this.forced && '服务端仅允许中继', config, turnStatus(undefined, this.expiresAt),

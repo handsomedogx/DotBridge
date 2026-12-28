@@ -17,7 +17,9 @@ from aiortc import (
 )
 from fastapi import HTTPException
 
+from app.core.config import turn_transport
 from app.core.content import extract_content
+from app.core.ice_trace import IceTrace, relay_families, summary
 from app.core.screen import Frame, _encode, _layout
 
 FRESH = 1.6
@@ -107,12 +109,26 @@ class CaptureWorker:
 class LiveStream:
     def __init__(self, bridge, owner, ice_servers, policy):
         self.bridge, self.owner = bridge, owner
+        self.trace = owner.ice_trace = IceTrace()
+        self.policy = policy
+        self.reservation = None
+        self.transport = (
+            turn_transport(ice_servers[0]["urls"]) if policy == "relay" else None
+        )
+        paths = [
+            turn_transport(s["urls"]).upper()
+            if s["urls"].startswith("turn")
+            else "STUN"
+            for s in ice_servers
+        ]
+        self.trace.add("收到信令", f"策略 {policy} · {' / '.join(paths) or 'host'}")
         self.loop = asyncio.get_running_loop()
         self.id = secrets.token_urlsafe(16)
         self.pc = RTCPeerConnection(
             RTCConfiguration(
                 iceServers=[RTCIceServer(**s) for s in ice_servers],
                 iceTransportPolicy=RTCIceTransportPolicy(policy),
+                alwaysNegotiateDataChannels=policy == "relay",
             )
         )
         self.channel = None
@@ -124,11 +140,14 @@ class LiveStream:
         self.reset = True
         self.closed = False
         self.sequence = self.polls = 0
+        self._check_snapshot = None
         self.started = time.monotonic()
         self.task = self.loop.create_task(self._watch())
         self.capture_task = None
         self.pc.on("datachannel", self._open)
         self.pc.on("connectionstatechange", self._connection)
+        self.pc.on("icegatheringstatechange", self._gathering)
+        self.pc.on("iceconnectionstatechange", self._ice)
 
     def owns(self):
         b = self.bridge
@@ -199,24 +218,127 @@ class LiveStream:
             "seconds": deadline - self.bridge.now(),
         }
 
+    async def prepare(self):
+        # Reserve one allocation before a multi-interface browser can use the
+        # entire trial quota. No local description is applied here: the browser
+        # still creates the actual offer, and the same ICE gatherer is reused.
+        self.trace.add("桌面预分配", self.transport.upper())
+        try:
+            async with asyncio.timeout(8):
+                await self.pc.createOffer()
+                gatherer = self.pc.sctp.transport.transport.iceGatherer
+                await gatherer.gather()
+                ok = any(c.type == "relay" for c in gatherer.getLocalCandidates())
+        except (TimeoutError, OSError, RuntimeError, ValueError):
+            ok = False
+        if not self.owns():
+            raise HTTPException(409, "stale_reservation")
+        if ok:
+            self.reservation = secrets.token_urlsafe(16)
+            self.trace.add("桌面中继分配成功", self.transport.upper())
+        else:
+            self.trace.add("桌面未取得中继候选", self.transport.upper(), error=True)
+            self.stop()
+        return {"reservation": self.reservation, "diagnostics": self.trace.payload()}
+
     async def negotiate(self, sdp):
+        self.trace.add("浏览器候选", summary(sdp))
         if [line.split()[0] for line in sdp.splitlines() if line.startswith("m=")] != [
             "m=application"
         ]:
+            self.trace.add("信令被拒绝", "仅允许 DataChannel", error=True)
             raise HTTPException(422, "invalid_offer")
         try:
             async with asyncio.timeout(12):
                 await self.pc.setRemoteDescription(
                     RTCSessionDescription(sdp=sdp, type="offer")
                 )
+                self.trace.add("已接收 Offer")
+                dtls = self.pc.sctp.transport
+                dtls.on(
+                    "statechange",
+                    lambda: self.trace.add(
+                        "DTLS", dtls.state, error=dtls.state == "failed"
+                    ),
+                )
                 await self.pc.setLocalDescription(await self.pc.createAnswer())
+        except TimeoutError:
+            self.trace.add("信令超时", "12 s", error=True)
+            raise HTTPException(504, "offer_timeout") from None
         except Exception:  # noqa: BLE001 - aiortc parser failures must not echo SDP
+            self.trace.add("信令失败", "无法应用描述或创建应答", error=True)
             raise HTTPException(422, "invalid_offer") from None
         if not self.owns():
             raise HTTPException(423, "no_control")
-        return {"sdp": self.pc.localDescription.sdp, "session_id": self.id}
+        answer = self.pc.localDescription.sdp
+        self.trace.add("桌面候选", summary(answer))
+        mismatch = False
+        if self.policy == "relay":
+            local, remote = relay_families(answer), relay_families(sdp)
+            mismatch = bool(local and remote and local.isdisjoint(remote))
+            if mismatch:
+                self.trace.add(
+                    "中继地址族不匹配",
+                    "一端仅 IPv4，另一端仅 IPv6，无可用候选对",
+                    error=True,
+                )
+        if self.policy == "relay" and " typ relay " not in answer:
+            self.trace.add(
+                "桌面未取得中继候选", "分配未完成或失败，需独立检查 TURN", error=True
+            )
+        self.trace.add("已生成 Answer")
+        if mismatch:
+            # No checks can run across disjoint relay address families. Release
+            # the allocation now rather than holding it until the watchdog fires.
+            self.stop()
+        return {
+            "sdp": answer,
+            "session_id": self.id,
+            "familyMismatch": mismatch,
+            "diagnostics": self.trace.payload(),
+        }
+
+    def _gathering(self):
+        self.trace.add("ICE 收集", self.pc.iceGatheringState)
+
+    def _ice(self):
+        state = self.pc.iceConnectionState
+        self.trace.add("ICE 连接", state, error=state == "failed")
+
+    def _trace_checks(self):
+        # aiortc 1.18 doesn't include data-only pairs in pc.getStats(). Treat
+        # aioice counters as optional and never serialize the candidate objects.
+        if not self.pc.sctp or self.pc.iceConnectionState not in (
+            "checking",
+            "completed",
+            "failed",
+        ):
+            return
+        ice = self.pc.sctp.transport.transport
+        stats = getattr(getattr(ice, "_connection", None), "get_statistics", None)
+        if not stats:
+            return
+        pairs = stats()
+        counters = (
+            len(pairs),
+            sum(p.requests_sent for p in pairs),
+            sum(p.responses_received for p in pairs),
+            sum(p.requests_received for p in pairs),
+            sum(p.selected for p in pairs),
+        )
+        if counters != self._check_snapshot:
+            self._check_snapshot = counters
+            self.trace.add(
+                "候选对连通检查",
+                "配对 {} · 请求 {} · 应答 {} · 对端请求 {} · 选中 {}".format(*counters),
+            )
 
     def _connection(self):
+        self.trace.add(
+            "PeerConnection",
+            self.pc.connectionState,
+            error=self.pc.connectionState == "failed",
+        )
         if self.pc.connectionState in ("failed", "closed"):
             self.stop()
 
@@ -229,9 +351,11 @@ class LiveStream:
             or channel.maxRetransmits is not None
             or channel.maxPacketLifeTime is not None
         ):
+            self.trace.add("通道被拒绝", "标签、可靠性或控制权不符", error=True)
             channel.close()
             return
         self.channel = channel
+        self.trace.add("DataChannel 已打开")
         self.pinged = time.monotonic()
         channel.on("close", self.stop)
         channel.on("message", self._receive)
@@ -248,8 +372,10 @@ class LiveStream:
             self.ack = None
         elif data.startswith("ack:") and self.frame and data[4:] == self.frame.id:
             self.ack = self.frame.id
+            self.trace.add("收到画面确认", once=True)
         elif data.startswith("ping:") and data[5:].isdecimal():
             self.pinged = time.monotonic()
+            self.trace.add("收到通道探测", once=True)
             if self.channel.bufferedAmount < 262144:
                 self.channel.send(
                     b"\0"
@@ -266,10 +392,19 @@ class LiveStream:
                 )
 
     async def _watch(self):
+        check_at = 0
         while self.owns():
             await asyncio.sleep(0.2)
+            if not self.channel and time.monotonic() >= check_at:
+                self._trace_checks()
+                check_at = time.monotonic() + 1
             limit = self.pinged + 8 if self.channel else self.started + 24
             if time.monotonic() > limit:
+                self.trace.add(
+                    "通道探测超时" if self.channel else "DataChannel 未建立",
+                    "8 s" if self.channel else "24 s",
+                    error=True,
+                )
                 break
         if not self.closed:
             await self.close()
@@ -313,6 +448,9 @@ class LiveStream:
                     if time.monotonic() - started >= FRESH:
                         raise RuntimeError("Capture stalled")
                 except (OSError, RuntimeError, ValueError):
+                    self.trace.add(
+                        "桌面捕获异常", "正在重建采集器", error=True, once=True
+                    )
                     self.sampled = float("-inf")
                     self.reset = True
                     self.ack = None
@@ -321,6 +459,7 @@ class LiveStream:
                 if self.reset or not self.owns():
                     continue
                 device, focus, patches, pointer, full = sample
+                self.trace.add("桌面捕获成功", once=True)
                 self.polls += 1
                 self.sampled = time.monotonic()
                 previous = self.frame
@@ -363,13 +502,20 @@ class LiveStream:
                     data = await self.loop.run_in_executor(
                         pool, encode, header, patches, pointer
                     )
+                    if self.sequence == 1 and full:
+                        self.trace.add("首帧已编码", f"{len(data)} B")
                     await self._send(data)
+                    if self.sequence == 1 and full and self.owns() and not self.reset:
+                        self.trace.add(
+                            "首帧已提交到通道", f"队列 {self.channel.bufferedAmount} B"
+                        )
                     interval = 0.12 if len(data) > 256000 else 1 / 30
                 else:
                     interval = 1 / 30
                 await asyncio.sleep(max(0, interval - (time.monotonic() - started)))
         except Exception as exc:  # noqa: BLE001 - fail closed at the capture task boundary
             # Never log SDP, window text, pixels or user input.
+            self.trace.add("画面发送中断", error=True)
             self.bridge.log("stream", "error", reason=type(exc).__name__)
             self.stop()
         finally:

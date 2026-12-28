@@ -1,105 +1,288 @@
 'use strict';
 
-// A single ordered channel. The browser acknowledges a version only after all its
-// regions decode and paint. No desktop input is carried or retried here.
+// Never collect SDP, endpoints, ICE errorText, arbitrary exception messages,
+// credentials or desktop content. Keep only known candidate types and states.
+function candidateSummary(sdp) {
+  const counts = {host:0,srflx:0,prflx:0,relay:0};
+  const families = {IPv4:0,IPv6:0,mDNS:0,udp:0,tcp:0};
+  for (const line of sdp.split(/\r?\n/)) {
+    const type = line.match(/^a=candidate:.*? typ (host|srflx|prflx|relay)\b/)?.[1];
+    if (!type) continue;
+    counts[type]++;
+    const fields = line.split(/\s+/);
+    const family = fields[4]?.includes(':') ? 'IPv6' : fields[4]?.endsWith('.local') ? 'mDNS' : 'IPv4';
+    families[family]++;
+    const proto = fields[2]?.toLowerCase();
+    if (proto==='udp' || proto==='tcp') families[proto]++;
+  }
+  for (const [key,n] of Object.entries(families)) if (n) counts[key]=n;
+  return Object.entries(counts).map(([type,n]) => type + '=' + n).join(' ');
+}
+
+function turnKind(url) {
+  if (url.startsWith('turns:')) return 'tls';
+  if (url.startsWith('turn:')) return url.endsWith('transport=tcp') ? 'tcp' : 'udp';
+  return null;
+}
+
+const iceErrorHints = {
+  401:'认证失败', 403:'服务拒绝', 437:'分配不匹配', 438:'认证挑战过期',
+  441:'凭据错误', 442:'传输不支持', 486:'分配配额不足', 508:'中继容量不足',
+  701:'该网络接口无法访问 ICE 服务'
+};
+
+// A single ordered channel. Only acknowledge a version after all its regions
+// decode and paint. No desktop input is carried or retried here.
 class LiveScreen {
   constructor(canvas, pointer, callbacks) {
-    Object.assign(this, callbacks, {canvas, pointer});
+    Object.assign(this, callbacks, {canvas, pointer, active:false});
+    this.clearDiagnostics();
+  }
+
+  clearDiagnostics() {
+    this.events = [];
+    this.attempt = this.relayRetryAt = 0;
+    this.mode = 'auto';
+    this.available = this.expiresAt = null;
+    this.forced = false;
+    this.stage = '';
+  }
+
+  notify() {
+    const {events,mode,available,forced,expiresAt,active,stage} = this;
+    this.onDiagnostics?.({events,mode,available,forced,expiresAt,active,stage});
+  }
+
+  log(link, event, detail='', error=false, stage=false) {
+    if (link && link !== this.link) return;
+    const elapsed = link ? Math.round(performance.now() - link.opened) :
+      this.attempt && this.lastStarted ? Math.round(performance.now()-this.lastStarted) : 0;
+    this.events.push({at:new Date().toTimeString().slice(0,8), attempt:this.attempt,
+      side:'浏览器', elapsed, event, detail, error});
+    if (this.events.length > 120) this.events.shift();
+    if (stage) this.stage = [event,detail].filter(Boolean).join(' · ');
+    this.notify();
+  }
+
+  importTrace(link, trace) {
+    if (this.link !== link || !trace?.ref || !Array.isArray(trace.events)) return;
+    if (link.ref !== trace.ref) {
+      link.ref = trace.ref;
+      link.serverEvents = 0;
+    }
+    for (const row of trace.events.slice(link.serverEvents)) {
+      const {at,elapsed,event,detail,error} = row;
+      this.events.push({at,elapsed,event,detail,error,side:'桌面',attempt:this.attempt});
+      if (this.events.length > 120) this.events.shift();
+      link.serverEvents++;
+      if (event === '收到画面确认') link.confirmed = true;
+    }
+    this.notify();
+  }
+
+  async readTrace(link) {
+    if (this.link !== link || !link.ref || link.reading || link.confirmed) return;
+    link.reading = true;
+    try {
+      const trace = await this.api('live/diagnostics');
+      if (trace.ref === link.ref) this.importTrace(link,trace);
+    } catch (error) {
+      if (!link.traceError) this.log(link,'诊断查询失败','HTTP ' + (error.status || '不可达'),true);
+      link.traceError = true;
+    } finally {
+      link.reading = false;
+    }
+  }
+
+  setMode(mode) {
+    if (!['auto','udp','tcp','tls'].includes(mode)) return;
+    this.mode = mode;
+    this.log(null, '模式已选择',mode === 'auto' ? '自动' : '强制 TURN ' + mode.toUpperCase());
+    if (this.active) this.start();
   }
 
   start() {
     this.stop();
-    this.relayRetryAt = 0;
+    this.active = true;
     this.connect();
   }
 
   stop() {
+    this.active = false;
     clearTimeout(this.retry);
     const link = this.link;
     this.link = null;
     if (!link) return;
     clearInterval(link.timer);
+    clearTimeout(link.gatherTimer);
+    link.finishGather?.();
+    if (link.reservation) this.api('live/cancel',{reservation:link.reservation}).catch(() => {});
     link.pc?.close();
     link.shape?.close();
   }
 
-  lost(link) {
+  lost(link, reason='连接中断', retry=true) {
     if (link !== this.link) return;
-    const fallback = link.turnEnabled && !link.relayOnly && Date.now() >= this.relayRetryAt &&
-      (!link.turnExpiresAt || Date.now() < link.turnExpiresAt * 1000);
+    const next = link.remaining?.[0];
+    const canRelay = next && Date.now() >= this.relayRetryAt &&
+      (!this.expiresAt || Date.now() < this.expiresAt*1000);
+    const detail = [link.pc?.iceConnectionState && 'ICE ' + link.pc.iceConnectionState,
+      link.pc?.connectionState && 'PC ' + link.pc.connectionState,
+      link.channel && '通道 ' + link.channel.readyState,link.totalBytes+' B'].filter(Boolean).join(' / ');
+    this.log(link,reason,detail,true,true);
     this.stop();
-    this.onState({state:'offline', healthy:false, route:'—'});
-    const delay = link.forced && this.relayRetryAt > Date.now() ? this.relayRetryAt - Date.now() : 1200;
-    this.retry = setTimeout(() => this.connect(fallback), fallback ? 100 : delay);
+    this.active = true; // the user can explicitly reconnect without taking another lease
+    this.onState({state:'offline',healthy:false,route:'—'});
+    if (!retry || this.mode !== 'auto') {
+      this.log(null,'已暂停重试','在连接诊断中选择模式并应用');
+      return;
+    }
+    const delay = canRelay ? 200 : Math.max(1800, this.forced ? this.relayRetryAt-Date.now() : 0);
+    this.log(null,canRelay ? '准备切换中继' : '等待重连',
+      canRelay ? 'TURN '+next.toUpperCase() : Math.ceil(delay/1000)+' s');
+    this.retry = setTimeout(() => this.connect(canRelay ? link.remaining : null), delay);
   }
 
-  async connect(fallback = false) {
+  async connect(remaining=null) {
+    if (!this.active) return;
     const link = this.link = {opened:performance.now(), bytes:0, totalBytes:0, frames:0, painted:0,
       queue:Promise.resolve(), pending:0, last:performance.now(), route:'—',
-      probed:0, sampled:0, sample:-1, ready:false};
+      probed:0, sampled:0, sample:-1, ready:false, remaining:[], seenErrors:new Set()};
+    this.attempt++;
+    this.lastStarted = link.opened;
+    this.log(link,'读取 ICE 配置','',false,true);
     this.onState({state:'connecting', route:link.route, healthy:false});
     link.timer = setInterval(() => this.tick(link), 250);
     try {
       const config = await this.api('live/config', {});
       if (this.link !== link) return;
-      const turns = config.iceServers.filter(server => /^turns?:/.test(server.urls));
-      link.turnExpiresAt = config.turnExpiresAt;
-      link.turnEnabled = turns.length > 0;
-      link.forced = config.iceTransportPolicy === 'relay';
-      link.relayOnly = link.forced || (fallback && link.turnEnabled);
-      if (link.relayOnly && !link.turnEnabled) return this.lost(link);
-      // A loopback workbench can skip public address discovery entirely.
-      // Remote direct attempts gather STUN candidates. Only allocate TURN on failure.
-      const route = link.relayOnly ? 'relay' : location.hostname === '127.0.0.1' ? 'host' : 'direct';
+      const turns = new Map();
+      for (const server of config.iceServers) {
+        const kind = turnKind(server.urls);
+        if (kind) turns.set(kind,server);
+      }
       const stun = config.iceServers.filter(server => server.urls.startsWith('stun:'));
+      this.available = [...turns.keys()];
+      this.expiresAt = link.turnExpiresAt = config.turnExpiresAt;
+      this.forced = config.iceTransportPolicy === 'relay';
+      link.turnEnabled = turns.size > 0;
+      const explicit = this.mode !== 'auto';
+      const routes = explicit ? [this.mode] : remaining || this.available;
+      const kind = explicit || this.forced || remaining ? routes[0] : null;
+      link.relayOnly = !!(explicit || this.forced || remaining);
+      link.remaining = link.relayOnly ? routes.slice(1) : routes.slice();
+      this.log(link,'配置已返回', 'STUN '+stun.length+' · TURN '+(this.available.join('/').toUpperCase() || '无'));
+      if (typeof RTCPeerConnection !== 'function') {
+        return this.lost(link,'当前浏览器环境未提供 RTCPeerConnection',false);
+      }
+      if (link.relayOnly && !turns.has(kind)) {
+        const expired = this.expiresAt && Date.now() >= this.expiresAt*1000;
+        return this.lost(link,expired ? 'TURN 凭据已过期' : '所选 TURN 协议未配置',false);
+      }
+      if (link.relayOnly && this.relayRetryAt > Date.now()) {
+        return this.lost(link,'TURN 配额退避中，稍后重试',false);
+      }
+      const route = link.relayOnly ? 'relay' : location.hostname === '127.0.0.1' ? 'host' : 'direct';
+      const label = link.relayOnly ? 'TURN '+kind.toUpperCase() : route === 'host' ? '本机直连' : '直连 + STUN';
+      if (link.relayOnly && config.prepareRelay) {
+        this.log(link,'等待桌面中继分配',label,false,true);
+        const prepared = await this.api('live/prepare',{transport:kind});
+        if (this.link !== link) {
+          if (prepared.reservation) this.api('live/cancel',{reservation:prepared.reservation}).catch(() => {});
+          return;
+        }
+        this.importTrace(link,prepared.diagnostics);
+        if (!prepared.reservation) return this.lost(link,'桌面未取得 '+label+' 候选');
+        link.reservation = prepared.reservation;
+      }
+      this.log(link,'创建 WebRTC',label,false,true);
       const pc = link.pc = new RTCPeerConnection({
-        iceServers:link.relayOnly ? turns : route === 'host' ? [] : stun,
+        iceServers:link.relayOnly ? [turns.get(kind)] : route === 'host' ? [] : stun,
         iceTransportPolicy:link.relayOnly ? 'relay' : 'all'
       });
       const channel = link.channel = pc.createDataChannel('desktop-v6', {ordered:true});
       pc.onicecandidateerror = e => {
-        // Avoid hammering a test relay after allocation quota or capacity errors.
-        if (link === this.link && [486,508].includes(e.errorCode)) this.relayRetryAt = Date.now() + 60000;
+        if (this.link !== link) return;
+        const code = Number.isInteger(e.errorCode) ? e.errorCode : 0;
+        if ([486,508].includes(code)) this.relayRetryAt = Date.now()+60000;
+        if (link.seenErrors.has(code)) return;
+        link.seenErrors.add(code);
+        // One unusable interface (701) does not imply that all candidates failed.
+        this.log(link,'ICE 候选警告',label+' · '+code+' '+(iceErrorHints[code] || ''),code!==701);
       };
+      pc.onicegatheringstatechange = () => this.log(link,'ICE 收集',pc.iceGatheringState);
+      pc.oniceconnectionstatechange = () => {
+        this.log(link,'ICE 连接',pc.iceConnectionState,pc.iceConnectionState==='failed',!link.frame);
+        if (pc.iceConnectionState==='failed') this.lost(link,'ICE 连通性检查失败');
+      };
+      pc.onsignalingstatechange = () => this.log(link,'信令',pc.signalingState);
       channel.binaryType = 'arraybuffer';
+      channel.onmessage = e => this.receive(link, new Uint8Array(e.data));
       channel.onopen = () => {
+        if (this.link !== link) return;
+        this.log(link,'DataChannel 已打开','等待首帧',false,true);
         this.route(link);
         this.tick(link);
       };
-      channel.onmessage = e => this.receive(link, new Uint8Array(e.data));
-      channel.onclose = channel.onerror = () => this.lost(link);
+      channel.onclose = () => this.lost(link,'DataChannel 已关闭');
+      channel.onerror = () => this.lost(link,'DataChannel 错误');
       pc.onconnectionstatechange = () => {
-        if (['closed','failed','disconnected'].includes(pc.connectionState)) this.lost(link);
+        this.log(link,'PeerConnection',pc.connectionState,pc.connectionState==='failed');
+        if (['closed','failed','disconnected'].includes(pc.connectionState)) {
+          this.lost(link,'PeerConnection '+pc.connectionState);
+        }
       };
       const gather = new Promise(resolve => {
+        link.finishGather = resolve;
         pc.onicecandidate = event => { if (!event.candidate) resolve(); };
-        setTimeout(resolve, 5000);
+        link.gatherTimer = setTimeout(() => resolve('timeout'), link.relayOnly ? 8500 : 5000);
       });
+      this.log(link,'创建 Offer','',false,true);
       await pc.setLocalDescription(await pc.createOffer());
-      await gather;
       if (this.link !== link) return;
-      if (link.relayOnly && !pc.localDescription.sdp.includes(' typ relay ')) {
-        this.relayRetryAt = Date.now() + 60000;
-        return this.lost(link);
+      const dtls = pc.sctp?.transport;
+      if (dtls) dtls.onstatechange = () => this.log(link,'DTLS',dtls.state,dtls.state==='failed');
+      this.log(link,'等待本地候选',label,false,true);
+      const timedOut = await gather;
+      clearTimeout(link.gatherTimer);
+      if (this.link !== link) return;
+      const sdp = pc.localDescription.sdp;
+      this.log(link,timedOut ? '候选收集达到时限' : '本地候选',candidateSummary(sdp));
+      if (link.relayOnly && !sdp.includes(' typ relay ')) {
+        return this.lost(link,'浏览器未取得 '+label+' 候选');
       }
-      let reply = await this.api('live/offer', {sdp:pc.localDescription.sdp, route});
+      this.log(link,'提交 Offer',label,false,true);
+      const offer = {sdp,route};
+      if (link.relayOnly && config.turnTransports) offer.transport = kind;
+      if (link.reservation) offer.reservation = link.reservation;
+      let reply = await this.api('live/offer', offer);
       if (this.link !== link) return;
+      link.reservation = null;
+      this.importTrace(link,reply.diagnostics);
+      this.log(link,'收到 Answer',candidateSummary(reply.sdp));
+      if (reply.familyMismatch) return this.lost(link,'无法配对：两端中继 IPv4 / IPv6 不匹配');
       if (link.relayOnly && !reply.sdp.includes(' typ relay ')) {
-        this.relayRetryAt = Date.now() + 60000;
-        if (link.forced || !stun.length) return this.lost(link);
-        // The browser already holds a relay allocation. Keep that same peer
-        // restricted to relay, and let the desktop reach it from a STUN address
-        // if a second allocation is unavailable. No input is part of an offer.
-        reply = await this.api('live/offer', {sdp:pc.localDescription.sdp, route:'direct'});
+        if (explicit || this.forced || !stun.length) return this.lost(link,'桌面未取得 '+label+' 候选');
+        this.log(link,'仅浏览器取得中继','桌面尝试用 STUN 接入该中继',true,true);
+        reply = await this.api('live/offer', {sdp,route:'direct'});
         if (this.link !== link) return;
+        this.importTrace(link,reply.diagnostics);
+        this.log(link,'收到第二次 Answer',candidateSummary(reply.sdp));
       }
       link.id = reply.session_id;
+      this.log(link,'应用 Answer','',false,true);
       await pc.setRemoteDescription({type:'answer', sdp:reply.sdp});
+      if (this.link !== link) return;
       link.answered = performance.now();
-    } catch {
-      this.lost(link);
+      this.log(link,'等待 ICE 与数据通道',label,false,true);
+    } catch (error) {
+      const detail = error.status ? 'HTTP '+error.status :
+        ['NotAllowedError','NotSupportedError','InvalidStateError','OperationError','SecurityError','TypeError','SyntaxError']
+          .includes(error.name) ? error.name : '超时或网络错误';
+      this.lost(link,this.stage+'失败 · '+detail);
     }
   }
+
 
   async route(link) {
     try {
@@ -115,6 +298,19 @@ class LiveScreen {
       link.protocol = local?.protocol;
       link.relayProtocol = local?.relayProtocol;
       link.iceRtt = Number.isFinite(pair?.currentRoundTripTime) ? pair.currentRoundTripTime * 1000 : null;
+      if (link.route !== '—' && link.pairId !== pair.id) {
+        link.pairId = pair.id;
+        this.log(link,'已选 ICE 路径', [link.route,link.candidates.join(' / '),
+          link.protocol,link.relayProtocol && '浏览器至中继 '+link.relayProtocol].filter(Boolean).join(' · '));
+      } else if (!link.frame && !pair) {
+        const pairs = [...stats.values()].filter(item => item.type === 'candidate-pair');
+        const counts = ['waiting','in-progress','succeeded','failed'].map(state =>
+          state+'='+pairs.filter(p=>p.state===state).length).join(' ');
+        if (link.pairCounts !== counts) {
+          link.pairCounts = counts;
+          this.log(link,'ICE 候选对检查',counts);
+        }
+      }
     } catch {
       Object.assign(link, {route:'—', candidates:null, protocol:null, relayProtocol:null, iceRtt:null});
     }
@@ -140,20 +336,32 @@ class LiveScreen {
     if (link.channel?.readyState === 'open') {
       link.channel.send('ping:' + Math.floor(now));
       link.firstPing ??= now;
-      if (now - (link.probed || link.firstPing) > 4500) return this.lost(link);
+      if (now - (link.probed || link.firstPing) > 4500) return this.lost(link,'数据通道探测超时');
       // Probes can still succeed while the browser's decoder has stopped.
-      if (link.behindSince && now - link.behindSince > 4500) return this.lost(link);
-    } else if ((link.answered && now - link.answered > (link.relayOnly ? 10000 : 6000)) ||
-               now - link.opened > 26000) return this.lost(link);
+      if (link.behindSince && now - link.behindSince > 4500) return this.lost(link,'画面解码未推进');
+      if (!link.frame && !link.delayed && now - link.firstPing > 2500) {
+        link.delayed = true;
+        this.log(link,'首帧仍未绘制',link.size ? '已收 '+link.size+' B' : '未收到图像分片',true,true);
+      }
+    } else if (link.answered && now - link.answered > (link.relayOnly ? 10000 : 6000)) {
+      return this.lost(link,'ICE / DataChannel 建立超时');
+    } else if (now - link.opened > 34000) return this.lost(link,this.stage+'超时');
     const elapsed = (now - link.last) / 1000;
     if (elapsed >= 1) {
       link.fps = link.frames / elapsed;
       link.bps = link.bytes / elapsed;
       link.frames = link.bytes = 0;
       link.last = now;
-      if (link.probed) this.route(link);
+      if (link.pc) this.route(link);
+      if (!link.frame || now - link.answered < 10000) this.readTrace(link);
     }
     const healthy = Boolean(this.healthy(link));
+    if (link.frame && !healthy && link.wasHealthy) {
+      this.log(link,'画面过期', link.ready ? '采集或解码没有推进' : '桌面捕获健康检查失败',true,true);
+    } else if (link.frame && healthy && !link.wasHealthy) {
+      this.log(link,'画面已同步',link.route,false,true);
+    }
+    link.wasHealthy = healthy;
     const state = healthy ? (now - link.painted > 1100 && !link.behindSince ? 'static' : 'live') :
       link.frame || (link.firstPing && now - link.firstPing > 2000) ? 'stale' : 'connecting';
     const {fps,bps,rtt,route,totalBytes,candidates,protocol,relayProtocol,iceRtt,turnExpiresAt} = link;
@@ -164,6 +372,7 @@ class LiveScreen {
 
   reset(link) {
     if (this.link !== link) return;
+    if (!link.reset) this.log(link,'请求全帧恢复','帧链或解码校验失败',true);
     link.parts = null;
     link.ready = false;
     link.reset = true;
@@ -180,6 +389,7 @@ class LiveScreen {
         const now = performance.now(), sent = Number(status.pong);
         if (status.session_id !== link.id || !(now >= sent && now - sent < 1600)) return;
         link.rtt = now - sent;
+        if (!link.probed) this.log(link,'收到通道探测响应','RTT '+Math.round(link.rtt)+' ms');
         link.probed = sent;
         if (status.healthy && status.sample > link.sample) {
           link.sample = status.sample;
@@ -196,6 +406,10 @@ class LiveScreen {
         return;
       }
       if (chunk[0] < 4 || chunk[0] > 7) throw Error();
+      if (!link.firstChunk) {
+        link.firstChunk = true;
+        this.log(link,'收到首个图像分片',chunk.length+' B',false,true);
+      }
       if (chunk[0] & 1) {
         link.parts = [];
         link.size = 0;
@@ -207,7 +421,7 @@ class LiveScreen {
       if (!(chunk[0] & 2)) return;
       const parts = link.parts, size = link.size;
       link.parts = null;
-      if (link.pending > 32) return this.lost(link);
+      if (link.pending > 32) return this.lost(link,'画面解码积压');
       link.pending++;
       link.queue = link.queue.then(async () => {
         if (this.link !== link) return;
@@ -283,6 +497,9 @@ class LiveScreen {
         }
       }
       if (kind === 'frame') {
+        if (!link.frame) {
+          this.log(link,'首帧已绘制',width+' × '+height+' · '+image_bytes+' B',false,true);
+        }
         link.paintedVersion = version;
         link.behindSince = null;
         if (image_bytes) {

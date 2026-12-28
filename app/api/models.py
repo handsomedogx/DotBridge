@@ -14,9 +14,29 @@ class Login(Body):
     password: str = Field(max_length=256, repr=False)
 
 
+class RelayRequest(Body):
+    transport: Literal["udp", "tcp", "tls"]
+
+
+class RelayCancel(Body):
+    reservation: str = Field(min_length=1, max_length=64, repr=False)
+
+
 class Offer(Body):
     sdp: str = Field(min_length=1, max_length=30000, repr=False)
     route: Literal["auto", "host", "direct", "relay"] = "auto"
+    transport: Literal["udp", "tcp", "tls"] | None = None
+    reservation: str | None = Field(
+        default=None, min_length=1, max_length=64, repr=False
+    )
+
+    @model_validator(mode="after")
+    def relay_only(self):
+        if self.transport and self.route != "relay":
+            raise ValueError("transport requires relay")
+        if self.reservation and not self.transport:
+            raise ValueError("reservation requires transport")
+        return self
 
 
 class TreeRequest(Body):

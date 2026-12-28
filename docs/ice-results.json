@@ -1,0 +1,657 @@
+{
+  "probe-tcp": {
+    "stage": "independent_turn_probe_without_webrtc",
+    "ok": true,
+    "steps": [
+      {
+        "stage": "config",
+        "ok": true,
+        "elapsed_ms": 0
+      },
+      {
+        "stage": "tcp",
+        "ok": true,
+        "public": true,
+        "elapsed_ms": 451
+      },
+      {
+        "stage": "turn_allocate",
+        "ok": true,
+        "public": true,
+        "elapsed_ms": 465
+      },
+      {
+        "stage": "transport_close",
+        "ok": true,
+        "elapsed_ms": 78
+      }
+    ],
+    "protocol": "tcp"
+  },
+  "probe-tls": {
+    "stage": "independent_turn_probe_without_webrtc",
+    "ok": false,
+    "steps": [
+      {
+        "stage": "config",
+        "ok": true,
+        "elapsed_ms": 0
+      },
+      {
+        "stage": "tcp",
+        "ok": false,
+        "error": "timeout",
+        "code": null,
+        "elapsed_ms": 8014
+      }
+    ],
+    "protocol": "tls",
+    "error": "timeout",
+    "code": null
+  },
+  "probe-tls-2": {
+    "stage": "independent_turn_probe_without_webrtc",
+    "ok": false,
+    "steps": [
+      {
+        "stage": "config",
+        "ok": true,
+        "elapsed_ms": 0
+      },
+      {
+        "stage": "tcp",
+        "ok": true,
+        "public": true,
+        "elapsed_ms": 112
+      },
+      {
+        "stage": "tls",
+        "ok": false,
+        "error": "timeout",
+        "code": null,
+        "elapsed_ms": 8012
+      }
+    ],
+    "protocol": "tls",
+    "error": "timeout",
+    "code": null
+  },
+  "ui-tcp-final": {
+    "utc": "2026-12-28T04:02:48.373447+00:00",
+    "mode": "tcp",
+    "ok": false,
+    "offers": [
+      [
+        "relay",
+        "tcp"
+      ]
+    ],
+    "events": [
+      {
+        "at": "12:02:49",
+        "attempt": 0,
+        "side": "浏览器",
+        "elapsed": 0,
+        "event": "模式已选择",
+        "detail": "强制 TURN TCP",
+        "error": false
+      },
+      {
+        "at": "12:02:49",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 0,
+        "event": "读取 ICE 配置",
+        "detail": "",
+        "error": false
+      },
+      {
+        "at": "12:02:49",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 4,
+        "event": "配置已返回",
+        "detail": "STUN 1 · TURN UDP/TCP/TLS",
+        "error": false
+      },
+      {
+        "at": "12:02:49",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 4,
+        "event": "等待桌面中继分配",
+        "detail": "TURN TCP",
+        "error": false
+      },
+      {
+        "at": "12:02:49",
+        "elapsed": 0,
+        "event": "收到信令",
+        "detail": "策略 relay · TCP",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:49",
+        "elapsed": 7,
+        "event": "桌面预分配",
+        "detail": "TCP",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:49",
+        "elapsed": 7,
+        "event": "ICE 收集",
+        "detail": "gathering",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:49",
+        "elapsed": 478,
+        "event": "ICE 收集",
+        "detail": "complete",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:49",
+        "elapsed": 478,
+        "event": "桌面中继分配成功",
+        "detail": "TCP",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:49",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 487,
+        "event": "创建 WebRTC",
+        "detail": "TURN TCP",
+        "error": false
+      },
+      {
+        "at": "12:02:50",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1047,
+        "event": "创建 Offer",
+        "detail": "",
+        "error": false
+      },
+      {
+        "at": "12:02:50",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1051,
+        "event": "ICE 候选对检查",
+        "detail": "waiting=0 in-progress=0 succeeded=0 failed=0",
+        "error": false
+      },
+      {
+        "at": "12:02:50",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1053,
+        "event": "信令",
+        "detail": "have-local-offer",
+        "error": false
+      },
+      {
+        "at": "12:02:50",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1054,
+        "event": "等待本地候选",
+        "detail": "TURN TCP",
+        "error": false
+      },
+      {
+        "at": "12:02:50",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1056,
+        "event": "ICE 收集",
+        "detail": "gathering",
+        "error": false
+      },
+      {
+        "at": "12:02:51",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 2385,
+        "event": "ICE 候选警告",
+        "detail": "TURN TCP · 508 中继容量不足",
+        "error": true
+      },
+      {
+        "at": "12:02:51",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 2388,
+        "event": "ICE 收集",
+        "detail": "complete",
+        "error": false
+      },
+      {
+        "at": "12:02:51",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 2390,
+        "event": "本地候选",
+        "detail": "host=0 srflx=0 prflx=0 relay=1 IPv6=1 udp=1",
+        "error": false
+      },
+      {
+        "at": "12:02:51",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 2390,
+        "event": "提交 Offer",
+        "detail": "TURN TCP",
+        "error": false
+      },
+      {
+        "at": "12:02:51",
+        "elapsed": 2388,
+        "event": "浏览器候选",
+        "detail": "host=0 srflx=0 prflx=0 relay=1 IPv6=1 udp=1",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:51",
+        "elapsed": 2388,
+        "event": "已接收 Offer",
+        "detail": "",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:51",
+        "elapsed": 2389,
+        "event": "ICE 连接",
+        "detail": "checking",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:51",
+        "elapsed": 2389,
+        "event": "PeerConnection",
+        "detail": "connecting",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:51",
+        "elapsed": 2389,
+        "event": "桌面候选",
+        "detail": "host=0 srflx=0 prflx=0 relay=1 IPv4=1 udp=1",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:51",
+        "elapsed": 2389,
+        "event": "中继地址族不匹配",
+        "detail": "一端仅 IPv4，另一端仅 IPv6，无可用候选对",
+        "error": true,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:51",
+        "elapsed": 2389,
+        "event": "已生成 Answer",
+        "detail": "",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:02:51",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 2398,
+        "event": "收到 Answer",
+        "detail": "host=0 srflx=0 prflx=0 relay=1 IPv4=1 udp=1",
+        "error": false
+      },
+      {
+        "at": "12:02:51",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 2399,
+        "event": "无法配对：两端中继 IPv4 / IPv6 不匹配",
+        "detail": "ICE new / PC new / 通道 connecting / 0 B",
+        "error": true
+      },
+      {
+        "at": "12:02:51",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 2402,
+        "event": "已暂停重试",
+        "detail": "在连接诊断中选择模式并应用",
+        "error": false
+      }
+    ]
+  },
+  "ui-tls-final": {
+    "utc": "2026-12-28T04:04:00.888309+00:00",
+    "mode": "tls",
+    "ok": false,
+    "offers": [],
+    "events": [
+      {
+        "at": "12:04:01",
+        "attempt": 0,
+        "side": "浏览器",
+        "elapsed": 0,
+        "event": "模式已选择",
+        "detail": "强制 TURN TLS",
+        "error": false
+      },
+      {
+        "at": "12:04:02",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 0,
+        "event": "读取 ICE 配置",
+        "detail": "",
+        "error": false
+      },
+      {
+        "at": "12:04:02",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 4,
+        "event": "配置已返回",
+        "detail": "STUN 1 · TURN UDP/TCP/TLS",
+        "error": false
+      },
+      {
+        "at": "12:04:02",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 4,
+        "event": "等待桌面中继分配",
+        "detail": "TURN TLS",
+        "error": false
+      },
+      {
+        "at": "12:04:02",
+        "elapsed": 0,
+        "event": "收到信令",
+        "detail": "策略 relay · TLS",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:04:02",
+        "elapsed": 7,
+        "event": "桌面预分配",
+        "detail": "TLS",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:04:02",
+        "elapsed": 7,
+        "event": "ICE 收集",
+        "detail": "gathering",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:04:07",
+        "elapsed": 5014,
+        "event": "ICE 收集",
+        "detail": "complete",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:04:07",
+        "elapsed": 5014,
+        "event": "桌面未取得中继候选",
+        "detail": "TLS",
+        "error": true,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:04:07",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 5023,
+        "event": "桌面未取得 TURN TLS 候选",
+        "detail": "0 B",
+        "error": true
+      },
+      {
+        "at": "12:04:07",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 5025,
+        "event": "已暂停重试",
+        "detail": "在连接诊断中选择模式并应用",
+        "error": false
+      }
+    ]
+  },
+  "ui-udp-final": {
+    "utc": "2026-12-28T04:05:42.960782+00:00",
+    "mode": "udp",
+    "ok": false,
+    "offers": [],
+    "events": [
+      {
+        "at": "12:05:43",
+        "attempt": 0,
+        "side": "浏览器",
+        "elapsed": 0,
+        "event": "模式已选择",
+        "detail": "强制 TURN UDP",
+        "error": false
+      },
+      {
+        "at": "12:05:43",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 0,
+        "event": "读取 ICE 配置",
+        "detail": "",
+        "error": false
+      },
+      {
+        "at": "12:05:43",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 4,
+        "event": "配置已返回",
+        "detail": "STUN 1 · TURN UDP/TCP/TLS",
+        "error": false
+      },
+      {
+        "at": "12:05:43",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 4,
+        "event": "等待桌面中继分配",
+        "detail": "TURN UDP",
+        "error": false
+      },
+      {
+        "at": "12:05:43",
+        "elapsed": 0,
+        "event": "收到信令",
+        "detail": "策略 relay · UDP",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:05:44",
+        "elapsed": 7,
+        "event": "桌面预分配",
+        "detail": "UDP",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:05:44",
+        "elapsed": 7,
+        "event": "ICE 收集",
+        "detail": "gathering",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:05:44",
+        "elapsed": 390,
+        "event": "ICE 收集",
+        "detail": "complete",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:05:44",
+        "elapsed": 390,
+        "event": "桌面中继分配成功",
+        "detail": "UDP",
+        "error": false,
+        "side": "桌面",
+        "attempt": 1
+      },
+      {
+        "at": "12:05:44",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 399,
+        "event": "创建 WebRTC",
+        "detail": "TURN UDP",
+        "error": false
+      },
+      {
+        "at": "12:05:44",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 959,
+        "event": "创建 Offer",
+        "detail": "",
+        "error": false
+      },
+      {
+        "at": "12:05:44",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 963,
+        "event": "信令",
+        "detail": "have-local-offer",
+        "error": false
+      },
+      {
+        "at": "12:05:44",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 963,
+        "event": "等待本地候选",
+        "detail": "TURN UDP",
+        "error": false
+      },
+      {
+        "at": "12:05:44",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 965,
+        "event": "ICE 收集",
+        "detail": "gathering",
+        "error": false
+      },
+      {
+        "at": "12:05:44",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1003,
+        "event": "ICE 候选对检查",
+        "detail": "waiting=0 in-progress=0 succeeded=0 failed=0",
+        "error": false
+      },
+      {
+        "at": "12:05:45",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1041,
+        "event": "ICE 候选警告",
+        "detail": "TURN UDP · 701 该网络接口无法访问 ICE 服务",
+        "error": false
+      },
+      {
+        "at": "12:05:45",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1171,
+        "event": "ICE 候选警告",
+        "detail": "TURN UDP · 486 分配配额不足",
+        "error": true
+      },
+      {
+        "at": "12:05:45",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1173,
+        "event": "ICE 收集",
+        "detail": "complete",
+        "error": false
+      },
+      {
+        "at": "12:05:45",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1175,
+        "event": "本地候选",
+        "detail": "host=0 srflx=0 prflx=0 relay=0",
+        "error": false
+      },
+      {
+        "at": "12:05:45",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1175,
+        "event": "浏览器未取得 TURN UDP 候选",
+        "detail": "ICE new / PC new / 通道 connecting / 0 B",
+        "error": true
+      },
+      {
+        "at": "12:05:45",
+        "attempt": 1,
+        "side": "浏览器",
+        "elapsed": 1178,
+        "event": "已暂停重试",
+        "detail": "在连接诊断中选择模式并应用",
+        "error": false
+      }
+    ]
+  }
+}

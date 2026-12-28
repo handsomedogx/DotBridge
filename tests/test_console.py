@@ -437,3 +437,69 @@ def test_diagnostic_apply_does_not_renew_and_stop_still_works(page, console):
     assert len(control_calls) == 1
     assert desktop.stopped.wait(3)
     assert not desktop.events
+
+
+def test_unavailable_forced_mode_does_not_silently_dial_direct(page, console):
+    origin, desktop = console
+    offers = []
+    page.on(
+        "request",
+        lambda r: offers.append(r.method) if r.url.endswith("/live/offer") else None,
+    )
+    page.goto(origin)
+    page.get_by_label("访问口令").fill(PASSWORD)
+    page.get_by_role("button", name="登录", exact=True).click()
+    page.locator("#openDiagnostics").click()
+    page.select_option("#connectionMode", "tcp")
+    page.locator("#applyConnection").click()
+    page.locator("#diagnostics [data-close]").click()
+    page.locator("#acquire").click()
+    page.locator("#openDiagnostics").click()
+    pw.expect(page.locator("#diagnosticFailure")).to_contain_text("协议未配置")
+    assert not offers and not desktop.events
+    page.select_option("#connectionMode", "auto")
+    page.locator("#applyConnection").click()
+    pw.expect(page.locator("#diagnosticEvents")).to_contain_text(
+        "收到画面确认", timeout=12000
+    )
+    text = page.locator("#diagnosticEvents").inner_text()
+    for stage in (
+        "收到信令",
+        "ICE 收集",
+        "桌面候选",
+        "ICE 连接",
+        "DTLS",
+        "DataChannel 已打开",
+        "首帧已绘制",
+    ):
+        assert stage in text
+    for secret in (
+        PASSWORD,
+        "127.0.0.1",
+        "a=ice-",
+        "a=candidate:",
+        page.evaluate("live.link.id"),
+    ):
+        assert secret not in text
+    page.locator("#diagnostics [data-close]").click()
+    page.locator("#release").click()
+    page.locator("#openDiagnostics").click()
+    pw.expect(page.locator("#diagnosticEvents")).to_contain_text("首帧已绘制")
+    assert not desktop.events
+
+
+def test_no_webrtc_in_browser_explains_zero_bytes(page, console):
+    origin, desktop = console
+    page.add_init_script(
+        "Object.defineProperty(window,'RTCPeerConnection',{value:undefined});"
+    )
+    page.goto(origin)
+    page.get_by_label("访问口令").fill(PASSWORD)
+    page.get_by_role("button", name="登录", exact=True).click()
+    page.locator("#acquire").click()
+    page.locator("#openDiagnostics").click()
+    pw.expect(page.locator("#diagnosticFailure")).to_contain_text(
+        "未提供 RTCPeerConnection"
+    )
+    assert not page.evaluate("valid()")
+    assert not desktop.events

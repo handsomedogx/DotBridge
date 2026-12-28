@@ -14,9 +14,12 @@ from app.api.models import (
     Execution,
     Login,
     Offer,
+    RelayCancel,
+    RelayRequest,
     Snapshot,
     TreeRequest,
 )
+from app.core.config import turn_transport
 from app.core.control import Bridge, Session
 from app.core.execution import perform
 from app.core.stream import LiveStream
@@ -134,11 +137,65 @@ def routes(bridge: Bridge):
     @router.post("/live/config")
     async def config(session: Current, body: Body):
         bridge.require_owner(session)
+        servers = bridge.config.ice_servers()
         return {
-            "iceServers": bridge.config.ice_servers(),
+            "iceServers": servers,
             "iceTransportPolicy": bridge.config.ice_policy,
             "turnExpiresAt": bridge.config.turn_expires_at or None,
+            "prepareRelay": True,
+            "turnTransports": [
+                turn_transport(s["urls"])
+                for s in servers
+                if s["urls"].startswith("turn")
+            ],
         }
+
+    @router.get("/live/diagnostics")
+    async def diagnostics(session: Current):
+        bridge.require_owner(session)
+        return (
+            session.ice_trace.payload()
+            if session.ice_trace
+            else {"ref": None, "events": []}
+        )
+
+    def replace_stream(session, servers, policy):
+        if bridge.live:
+            bridge.live.stop()
+        bridge.frame = None
+        session.streaming = True
+        stream = bridge.live = LiveStream(bridge, session, servers, policy)
+        return stream
+
+    @router.post("/live/prepare", dependencies=[Depends(check_access)])
+    async def prepare(request: Request, model: RelayRequest):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            if bridge.active:
+                raise HTTPException(409, "in_progress")
+            try:
+                servers, policy = bridge.config.ice_plan("relay", model.transport)
+            except ValueError:
+                raise HTTPException(409, "turn_unavailable") from None
+            stream = replace_stream(session, servers, policy)
+        try:
+            return await stream.prepare()
+        except BaseException:
+            stream.stop()
+            raise
+
+    @router.post("/live/cancel")
+    async def cancel(model: RelayCancel, session: Current):
+        bridge.require_owner(session)
+        stream = bridge.live
+        if (
+            stream
+            and stream.owner is session
+            and stream.reservation == model.reservation
+        ):
+            stream.stop()
+        return {"status": "ok"}
 
     @router.post("/live/offer", dependencies=[Depends(check_access)])
     async def offer(request: Request, model: Offer):
@@ -148,14 +205,24 @@ def routes(bridge: Bridge):
             if bridge.active:
                 raise HTTPException(409, "in_progress")
             try:
-                ice_servers, policy = bridge.config.ice_plan(model.route)
+                ice_servers, policy = bridge.config.ice_plan(
+                    model.route, model.transport
+                )
             except ValueError:
                 raise HTTPException(409, "turn_unavailable") from None
-            if bridge.live:
-                bridge.live.stop()
-            bridge.frame = None
-            session.streaming = True
-            stream = bridge.live = LiveStream(bridge, session, ice_servers, policy)
+            if model.reservation:
+                stream = bridge.live
+                if (
+                    not stream
+                    or not stream.owns()
+                    or stream.owner is not session
+                    or stream.reservation != model.reservation
+                    or stream.transport != model.transport
+                ):
+                    raise HTTPException(409, "stale_reservation")
+                stream.reservation = None
+            else:
+                stream = replace_stream(session, ice_servers, policy)
         # Slow ICE gathering never blocks emergency stop.
         try:
             return await stream.negotiate(model.sdp)

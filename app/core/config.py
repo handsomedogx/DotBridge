@@ -4,9 +4,23 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aiortc.rtcicetransport import parse_stun_turn_uri
 from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def turn_transport(url):
+    """Classify the client-to-relay transport independently of ICE's UDP candidate."""
+    try:
+        parsed = parse_stun_turn_uri(url)
+    except ValueError:
+        raise ValueError("Invalid TURN endpoint") from None
+    if parsed["scheme"] == "turns" and parsed["transport"] == "tcp":
+        return "tls"
+    if parsed["scheme"] == "turn" and parsed["transport"] in ("udp", "tcp"):
+        return parsed["transport"]
+    raise ValueError("Unsupported TURN transport")
 
 
 def initialize():
@@ -31,6 +45,8 @@ class Settings:
     cf_hostname: str = ""
     stun_url: str = ""
     turn_url: str = ""
+    turn_tcp_url: str = ""
+    turn_tls_url: str = ""
     turn_user: str = field(default="", repr=False)
     turn_credential: str = field(default="", repr=False)
     turn_expires_at: int = 0
@@ -40,19 +56,33 @@ class Settings:
         servers = []
         if self.stun_url:
             servers.append({"urls": self.stun_url})
-        if self.turn_url and (
-            not self.turn_expires_at or time.time() < self.turn_expires_at
-        ):
-            servers.append(
-                {
-                    "urls": self.turn_url,
-                    "username": self.turn_user,
-                    "credential": self.turn_credential,
-                }
-            )
+        if not self.turn_expires_at or time.time() < self.turn_expires_at:
+            for url in self.turn_endpoints().values():
+                servers.append(
+                    {
+                        "urls": url,
+                        "username": self.turn_user,
+                        "credential": self.turn_credential,
+                    }
+                )
         return servers
 
-    def ice_plan(self, route="auto"):
+    def turn_endpoints(self):
+        urls = {}
+        for url, expected in (
+            (self.turn_url, None),
+            (self.turn_tcp_url, "tcp"),
+            (self.turn_tls_url, "tls"),
+        ):
+            if not url:
+                continue
+            transport = turn_transport(url)
+            if expected and expected != transport:
+                raise ValueError("Mismatched TURN transport")
+            urls[transport] = url
+        return urls
+
+    def ice_plan(self, route="auto", transport=None):
         # A relay-only installation must never disclose a host candidate.
         if self.ice_policy == "relay":
             route = "relay"
@@ -62,26 +92,29 @@ class Settings:
         if route == "direct":
             return [s for s in servers if s["urls"].startswith("stun:")], "all"
         if route == "relay":
-            turns = [s for s in servers if s["urls"].startswith(("turn:", "turns:"))]
+            turns = [
+                s
+                for s in servers
+                if s["urls"].startswith(("turn:", "turns:"))
+                and (transport is None or turn_transport(s["urls"]) == transport)
+            ]
             if not turns:
                 raise ValueError("turn_unavailable")
-            return turns, "relay"
+            # aiortc uses the first TURN URI. Never let the advertised transport
+            # diverge from the actual allocation selected for this attempt.
+            return turns[:1], "relay"
         return servers, "all"
 
     def __post_init__(self):
         if self.turn_expires_at < 0:
             raise ValueError("Invalid TURN expiry")
         if self.ice_policy not in ("all", "relay") or (
-            self.ice_policy == "relay" and not self.turn_url
+            self.ice_policy == "relay" and not self.turn_endpoints()
         ):
             raise ValueError("Invalid ICE policy or TURN missing")
         if self.stun_url and not self.stun_url.startswith("stun:"):
             raise ValueError("Invalid STUN URL")
-        if self.turn_url and not (
-            self.turn_url.startswith(("turn:", "turns:"))
-            and self.turn_user
-            and self.turn_credential
-        ):
+        if self.turn_endpoints() and not (self.turn_user and self.turn_credential):
             raise ValueError("Missing TURN URL or credentials")
         if not 24 <= len(self.password.strip()) <= 256:
             raise ValueError(
@@ -109,6 +142,8 @@ class Settings:
             cf_hostname=values.get("DOTBRIDGE_CF_HOSTNAME") or "",
             stun_url=values.get("DOTBRIDGE_STUN_URL") or "",
             turn_url=values.get("DOTBRIDGE_TURN_URL") or "",
+            turn_tcp_url=values.get("DOTBRIDGE_TURN_TCP_URL") or "",
+            turn_tls_url=values.get("DOTBRIDGE_TURN_TLS_URL") or "",
             turn_user=values.get("DOTBRIDGE_TURN_USER") or "",
             turn_credential=values.get("DOTBRIDGE_TURN_CREDENTIAL") or "",
             turn_expires_at=int(values.get("DOTBRIDGE_TURN_EXPIRES_AT") or 0),

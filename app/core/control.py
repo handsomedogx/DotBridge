@@ -25,6 +25,7 @@ from app.api.models import (
     Window,
 )
 from app.core.config import Settings
+from app.core.ice_trace import IceTrace
 from app.core.screen import Frame, capture_frame
 
 
@@ -35,6 +36,7 @@ class Session:
     expires: float
     receipts: dict[str, dict] = field(default_factory=dict, repr=False)
     streaming: bool = True
+    ice_trace: IceTrace | None = field(default=None, repr=False)
 
 
 class Bridge:
@@ -79,6 +81,8 @@ class Bridge:
         if self.live:
             self.live.stop()
             self.live = None
+        if self.owner:
+            self.owner.ice_trace = None
         self.active = None
         self.window_choices.clear()
         self.copy_grant = None
