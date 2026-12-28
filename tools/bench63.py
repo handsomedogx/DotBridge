@@ -120,10 +120,22 @@ MONITOR = """() => {
 }"""
 
 
+def last_input():
+    tick = (wt.DWORD * 2)(8, 0)
+    if not ct.windll.user32.GetLastInputInfo(ct.byref(tick)):
+        raise OSError("Input sample unavailable")
+    return tick[1]
+
+
+def check_input(baseline):
+    if baseline is not None and last_input() != baseline:
+        raise InterruptedError("Local input resumed")
+
+
 class Exposure:
     """Sample physical visibility and input. Never retain titles or process IDs."""
 
-    def __init__(self, desktop, case):
+    def __init__(self, desktop, case, baseline):
         import winreg
 
         import psutil
@@ -146,17 +158,16 @@ class Exposure:
         except OSError:
             pass
         self.count = self.blocked = self.changed = self.unknown = self.max_blocked = 0
-        self.last = None
+        self.baseline = baseline
 
     def sample(self):
         self.count += 1
         user = self.desktop._user
-        tick = (wt.DWORD * 2)(8, 0)
-        if not user.GetLastInputInfo(ct.byref(tick)):
-            raise OSError("Input sample unavailable")
-        if self.last is not None and self.last != tick[1]:
+        try:
+            check_input(self.baseline)
+        except InterruptedError:
             self.changed += 1
-        self.last = tick[1]
+            raise
         if self.case != "wallpaper":
             return
         roots = {}
@@ -195,7 +206,7 @@ class Exposure:
         }
 
 
-def measure(args, case, pw, row):
+def measure(args, case, pw, row, baseline):
     from tools import target_lab
     from tools.synthetic import Capture, Desktop
 
@@ -223,6 +234,7 @@ def measure(args, case, pw, row):
 
     script = f"() => {{ ({target_lab.INSTRUMENT})(); ({MONITOR})(); }}"
     version = "61" if args.version == "61" else "62"
+    check_input(baseline)
     with (
         bench62.surface(case if args.real else "wallpaper"),
         bench62.capture_times(version) as stamps,
@@ -231,8 +243,10 @@ def measure(args, case, pw, row):
     ):
         rtt, offset = bench62.align(page)
         row["clock_sync_rtt_ms"] = round(rtt, 3)
-        page.wait_for_timeout(2100)
-        exposure = Exposure(desktop, case) if args.real else None
+        for _ in range(10):
+            check_input(baseline)
+            page.wait_for_timeout(210)
+        exposure = Exposure(desktop, case, baseline) if args.real else None
         if exposure:
             exposure.sample()
         page.evaluate("study.begin()")
@@ -240,7 +254,11 @@ def measure(args, case, pw, row):
         while (left := deadline - time.monotonic()) > 0:
             page.wait_for_timeout(min(250, left * 1000))
             if exposure:
-                exposure.sample()
+                try:
+                    exposure.sample()
+                except InterruptedError:
+                    row["exposure"] = exposure.report()
+                    raise
             else:
                 desktop.value += 1
         raw = page.evaluate("study.end()")
@@ -256,10 +274,17 @@ def measure(args, case, pw, row):
         if exposure:
             row["exposure"] = exposure.report()
         if args.version == "63":
+            check_input(baseline)
             page.click("#syncLatest", timeout=8500)
-            page.wait_for_function(
-                "study.sync?.confirmed && live.healthy(live.link)", timeout=13000
-            )
+            end = time.monotonic() + 13
+            while not page.evaluate(
+                "!!study.sync?.confirmed && live.healthy(live.link)"
+            ):
+                check_input(baseline)
+                if time.monotonic() > end:
+                    raise TimeoutError("Missing manual synchronization ACK")
+                page.wait_for_timeout(25)
+        check_input(baseline)
         row.update(page.evaluate("study.finish()"))
         assert (
             row["wire_bytes"]
@@ -311,6 +336,7 @@ def main():
     parser.add_argument("--real", action="store_true")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
+    baseline = last_input() if args.real else None
     result = {
         "utc": datetime.now(UTC).isoformat(),
         "version": args.version,
@@ -326,7 +352,7 @@ def main():
                 row = {"stage": case}
                 print("starting", case, flush=True)
                 try:
-                    measure(args, case, pw, row)
+                    measure(args, case, pw, row, baseline)
                 except Exception as exc:  # noqa: BLE001 - avoid exposing URLs or page contents
                     row.update(passed=False, failure=type(exc).__name__)
                     tb = exc.__traceback__
@@ -334,6 +360,9 @@ def main():
                         if tb.tb_frame.f_code.co_filename == __file__:
                             row["line"] = tb.tb_lineno
                         tb = tb.tb_next
+                if baseline is not None and last_input() != baseline:
+                    result["interrupted"] = True
+                    row.update(passed=False, interrupted=True)
                 result["runs"].append(row)
                 if args.out:
                     args.out.parent.mkdir(exist_ok=True, parents=True)
@@ -341,6 +370,8 @@ def main():
                         json.dumps(result, indent=2) + "\n", encoding="utf8"
                     )
                 print(json.dumps(row), flush=True)
+                if row.get("interrupted"):
+                    break
     if not all(row.get("passed") for row in result["runs"]):
         raise SystemExit(1)
 
