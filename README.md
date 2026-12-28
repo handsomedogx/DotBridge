@@ -1,8 +1,14 @@
-# DotBridge V6.2 · 低带宽 Windows 实时工作台
+# DotBridge V6.3 · Windows 实时工作台
 
-在 V6.1 的 `e62aeeb` 上增量开发，分支为 `feature/adaptive-screen-v6.2`。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。UI Automation 按需提供控件树、目标和焦点校验。无需浏览器扩展。
+在 V6.2 的 `4b51029` 上完成稳定性收尾，分支为 `feature/screen-stability-v6.3`。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。UI Automation 按需提供控件树、目标和焦点校验。无需浏览器扩展。
 
-[V6.2 本机对照验收与异网复验清单](docs/v62/acceptance.md)
+[V6.3 画面一致性、实机验收与回退](docs/v63/acceptance.md) · [V6.2 历史对照](docs/v62/acceptance.md)
+
+## 同步最新画面
+
+需要确认当前桌面时，点击实时工具栏的 **同步最新画面**。工作台保留当前路线和节流设置，重新采集整幅桌面，待绘制成功并收到确认后恢复输入。同步期间可释放或紧急停止。上次基于旧画面的选点、控件及命令需重新核对。**高清观察** 单独读取区域原始 PNG，适合看小字，不切换实时画面基准。
+
+静止且已同步时无需操作。画面正在更新时可继续查看，实际执行前会校验目标。过期或失步恢复中暂停依赖画面的输入。如果操作结果未知，按原动作 ID 查询回执并核对画面。同步和重连均不会重放命令。
 
 ## 画面模式
 

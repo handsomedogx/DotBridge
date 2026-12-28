@@ -1,0 +1,657 @@
+{
+  "utc": "2026-12-28T07:09:28.576420+00:00",
+  "version": "61",
+  "runs": [
+    {
+      "stage": "calculator",
+      "actions": [
+        {
+          "observed": 18,
+          "submitted": 19,
+          "receipt_ms": 102.9,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 255.1,
+          "high_contrast_pixels": 456,
+          "step": "seven",
+          "verified": true
+        },
+        {
+          "observed": 25,
+          "submitted": 27,
+          "receipt_ms": 59.9,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 221.2,
+          "high_contrast_pixels": 34,
+          "step": "plus",
+          "verified": true,
+          "expression_updated": true
+        },
+        {
+          "observed": 32,
+          "submitted": 34,
+          "receipt_ms": 10.2,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "key",
+          "visible_ms": 136,
+          "high_contrast_pixels": 366,
+          "step": "five",
+          "verified": true
+        },
+        {
+          "observed": 39,
+          "submitted": 40,
+          "receipt_ms": 34.6,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 154.3,
+          "high_contrast_pixels": 684,
+          "step": "equals",
+          "verified": true
+        }
+      ],
+      "route": "WSS",
+      "first_ms": 321,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "calculator",
+          "first_ms": 321
+        }
+      ],
+      "clock_sync_rtt_ms": 0.44,
+      "digits": "12",
+      "seconds": 3.457,
+      "wire_bytes": 31243303,
+      "image_bytes": 31211368,
+      "bytes_before_window": 19016044,
+      "observed_bytes": 31243303,
+      "headers": 27,
+      "max_decode_pending": 0,
+      "broken_base": 0,
+      "resets": 0,
+      "extra_image_bytes_since_first": 48052895,
+      "elapsed_since_open_ms": 5809,
+      "total_bytes_since_open": 50259347,
+      "first_age_ms": 113.27,
+      "first_image_bytes": 2151379,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 27,
+        "p50": 43.5,
+        "p95": 82.73,
+        "max": 83.15
+      },
+      "frames": 27,
+      "versions": 27,
+      "paint_fps": 7.811,
+      "full_frames": 5,
+      "codecs": {
+        "png": 27
+      },
+      "kbps": 72305.723,
+      "patches": 926,
+      "patch_area": {
+        "samples": 926,
+        "p50": 1931.5,
+        "p95": 86716,
+        "max": 2073600
+      },
+      "rectangles_top20": [
+        [
+          0,
+          0,
+          1920,
+          1080,
+          5
+        ],
+        [
+          1030,
+          484,
+          77,
+          51,
+          2
+        ],
+        [
+          1607,
+          1048,
+          16,
+          16,
+          2
+        ],
+        [
+          22,
+          164,
+          9,
+          16,
+          1
+        ],
+        [
+          240,
+          0,
+          434,
+          187,
+          1
+        ],
+        [
+          765,
+          2,
+          399,
+          192,
+          1
+        ],
+        [
+          30,
+          281,
+          458,
+          787,
+          1
+        ],
+        [
+          531,
+          221,
+          561,
+          859,
+          1
+        ],
+        [
+          1236,
+          819,
+          13,
+          22,
+          1
+        ],
+        [
+          1141,
+          948,
+          108,
+          22,
+          1
+        ],
+        [
+          1303,
+          12,
+          9,
+          13,
+          1
+        ],
+        [
+          1456,
+          0,
+          464,
+          112,
+          1
+        ],
+        [
+          1364,
+          162,
+          532,
+          163,
+          1
+        ],
+        [
+          1366,
+          368,
+          452,
+          170,
+          1
+        ],
+        [
+          1511,
+          594,
+          8,
+          12,
+          1
+        ],
+        [
+          1419,
+          649,
+          435,
+          199,
+          1
+        ],
+        [
+          1734,
+          893,
+          12,
+          20,
+          1
+        ],
+        [
+          1362,
+          947,
+          539,
+          120,
+          1
+        ],
+        [
+          23,
+          172,
+          10,
+          18,
+          1
+        ],
+        [
+          309,
+          0,
+          359,
+          60,
+          1
+        ]
+      ],
+      "patches_outside_clock": 925,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 30379103,
+      "budget_2mbps_excess_including_startup_bytes": 48807097,
+      "dispatches": 4,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 4,
+        "p50": 47.25,
+        "p95": 102.9,
+        "max": 102.9
+      },
+      "visible_ms": {
+        "samples": 4,
+        "p50": 187.75,
+        "p95": 255.1,
+        "max": 255.1
+      },
+      "passed": true
+    },
+    {
+      "stage": "edge",
+      "actions": [
+        {
+          "observed": 18,
+          "submitted": 19,
+          "receipt_ms": 114.9,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 273.3,
+          "high_contrast_pixels": 3246,
+          "verified": true
+        },
+        {
+          "observed": 25,
+          "submitted": 27,
+          "receipt_ms": 93,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 234.4,
+          "high_contrast_pixels": 3244,
+          "verified": true
+        },
+        {
+          "observed": 32,
+          "submitted": 34,
+          "receipt_ms": 29.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 119.8,
+          "high_contrast_pixels": 3218,
+          "verified": true
+        },
+        {
+          "observed": 38,
+          "submitted": 40,
+          "receipt_ms": 42.6,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 198,
+          "high_contrast_pixels": 3225,
+          "verified": true
+        },
+        {
+          "observed": 45,
+          "submitted": 46,
+          "receipt_ms": 111.1,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 259.6,
+          "high_contrast_pixels": 3235,
+          "verified": true
+        },
+        {
+          "observed": 52,
+          "submitted": 54,
+          "receipt_ms": 23.9,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 121.2,
+          "high_contrast_pixels": 3210,
+          "verified": true
+        },
+        {
+          "observed": 58,
+          "submitted": 60,
+          "receipt_ms": 42.1,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 192.5,
+          "high_contrast_pixels": 3238,
+          "verified": true
+        },
+        {
+          "observed": 65,
+          "submitted": 66,
+          "receipt_ms": 108.5,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 261,
+          "high_contrast_pixels": 3232,
+          "verified": true
+        },
+        {
+          "observed": 72,
+          "submitted": 74,
+          "receipt_ms": 22.6,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 119.8,
+          "high_contrast_pixels": 3208,
+          "verified": true
+        },
+        {
+          "observed": 78,
+          "submitted": 80,
+          "receipt_ms": 40.4,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 198.1,
+          "high_contrast_pixels": 3245,
+          "verified": true
+        },
+        {
+          "observed": 85,
+          "submitted": 86,
+          "receipt_ms": 110.1,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "click",
+          "visible_ms": 259.8,
+          "high_contrast_pixels": 3767,
+          "verified": true
+        },
+        {
+          "observed": 92,
+          "submitted": 94,
+          "receipt_ms": 24,
+          "status": "sent",
+          "reason": null,
+          "completed": 1,
+          "http": 200,
+          "type": "element",
+          "visible_ms": 121.4,
+          "high_contrast_pixels": 3764,
+          "verified": true
+        }
+      ],
+      "route": "WSS",
+      "first_ms": 269,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "edge",
+          "first_ms": 269
+        }
+      ],
+      "clock_sync_rtt_ms": 0.456,
+      "counter": 12,
+      "seconds": 10.063,
+      "wire_bytes": 50373304,
+      "image_bytes": 50278807,
+      "bytes_before_window": 10782453,
+      "observed_bytes": 50373304,
+      "headers": 80,
+      "max_decode_pending": 1,
+      "broken_base": 0,
+      "resets": 0,
+      "extra_image_bytes_since_first": 59422972,
+      "elapsed_since_open_ms": 12358,
+      "total_bytes_since_open": 61155757,
+      "first_age_ms": 86.96,
+      "first_image_bytes": 1616867,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 80,
+        "p50": 31.62,
+        "p95": 38.19,
+        "max": 52.12
+      },
+      "frames": 80,
+      "versions": 80,
+      "paint_fps": 7.95,
+      "full_frames": 0,
+      "codecs": {
+        "png": 80
+      },
+      "kbps": 40046.749,
+      "patches": 2870,
+      "patch_area": {
+        "samples": 2870,
+        "p50": 525.0,
+        "p95": 73863,
+        "max": 380136
+      },
+      "rectangles_top20": [
+        [
+          1607,
+          1048,
+          16,
+          16,
+          12
+        ],
+        [
+          180,
+          407,
+          287,
+          69,
+          12
+        ],
+        [
+          1639,
+          1048,
+          16,
+          16,
+          8
+        ],
+        [
+          1895,
+          1043,
+          6,
+          9,
+          4
+        ],
+        [
+          1607,
+          1048,
+          48,
+          16,
+          3
+        ],
+        [
+          1894,
+          1043,
+          7,
+          9,
+          2
+        ],
+        [
+          822,
+          1056,
+          5,
+          2,
+          2
+        ],
+        [
+          489,
+          822,
+          568,
+          225,
+          2
+        ],
+        [
+          814,
+          0,
+          512,
+          118,
+          2
+        ],
+        [
+          266,
+          31,
+          18,
+          20,
+          1
+        ],
+        [
+          61,
+          76,
+          112,
+          35,
+          1
+        ],
+        [
+          281,
+          81,
+          119,
+          20,
+          1
+        ],
+        [
+          624,
+          7,
+          98,
+          63,
+          1
+        ],
+        [
+          554,
+          94,
+          19,
+          17,
+          1
+        ],
+        [
+          1048,
+          63,
+          13,
+          16,
+          1
+        ],
+        [
+          1148,
+          23,
+          87,
+          73,
+          1
+        ],
+        [
+          1295,
+          0,
+          93,
+          118,
+          1
+        ],
+        [
+          1579,
+          4,
+          2,
+          3,
+          1
+        ],
+        [
+          1635,
+          34,
+          71,
+          57,
+          1
+        ],
+        [
+          1760,
+          0,
+          160,
+          117,
+          1
+        ]
+      ],
+      "patches_outside_clock": 2863,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 47857579,
+      "budget_2mbps_excess_including_startup_bytes": 58066257,
+      "dispatches": 12,
+      "tripwire_hits": 0,
+      "receipt_ms": {
+        "samples": 12,
+        "p50": 42.35,
+        "p95": 114.9,
+        "max": 114.9
+      },
+      "visible_ms": {
+        "samples": 12,
+        "p50": 198.05,
+        "p95": 273.3,
+        "max": 273.3
+      },
+      "passed": true
+    }
+  ]
+}

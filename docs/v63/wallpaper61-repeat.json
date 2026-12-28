@@ -1,0 +1,260 @@
+{
+  "utc": "2026-12-28T07:07:11.162033+00:00",
+  "version": "61",
+  "requested_seconds": 60,
+  "real": true,
+  "runs": [
+    {
+      "stage": "wallpaper",
+      "route": "WSS",
+      "first_ms": 306,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "connections": [
+        {
+          "stage": "wallpaper",
+          "first_ms": 306
+        }
+      ],
+      "clock_sync_rtt_ms": 0.489,
+      "seconds": 60.004,
+      "full_coverage_images": 92,
+      "bytes_before_window": 37237481,
+      "startup_parts": {
+        "first_image": 2322542,
+        "normal_image": 34901863,
+        "resync_image": 0,
+        "pointer_shape": 301,
+        "header": 10619,
+        "flags": 581,
+        "health": 1575
+      },
+      "window_parts": {
+        "first_image": 0,
+        "normal_image": 893682551,
+        "resync_image": 0,
+        "pointer_shape": 0,
+        "header": 282183,
+        "flags": 13889,
+        "health": 40819
+      },
+      "observed_bytes": 894019442,
+      "image_bytes": 893682551,
+      "wire_bytes": 894019442,
+      "elapsed_since_open_ms": 62522,
+      "total_bytes_since_open": 931256923,
+      "max_decode_pending": 1,
+      "broken_base": 0,
+      "resets": 0,
+      "length_errors": 0,
+      "first_age_ms": 106.98,
+      "first_image_bytes": 2322542,
+      "first_codec": "png",
+      "frame_age_ms": {
+        "samples": 481,
+        "p50": 65.48,
+        "p95": 81.61,
+        "max": 96.05
+      },
+      "frames": 481,
+      "versions": 481,
+      "paint_fps": 8.016,
+      "full_frames": 92,
+      "codecs": {
+        "png": 481
+      },
+      "kbps": 119195.043,
+      "patches": 5382,
+      "patch_area": {
+        "samples": 5382,
+        "p50": 18481.5,
+        "p95": 684560,
+        "max": 2073600
+      },
+      "rectangles_top20": [
+        [
+          0,
+          0,
+          1920,
+          1080,
+          92
+        ],
+        [
+          1607,
+          1048,
+          16,
+          16,
+          28
+        ],
+        [
+          1895,
+          1043,
+          6,
+          9,
+          13
+        ],
+        [
+          1639,
+          1048,
+          16,
+          16,
+          9
+        ],
+        [
+          1894,
+          1043,
+          7,
+          9,
+          4
+        ],
+        [
+          1607,
+          1048,
+          48,
+          16,
+          4
+        ],
+        [
+          0,
+          0,
+          3,
+          3,
+          2
+        ],
+        [
+          1801,
+          0,
+          119,
+          74,
+          2
+        ],
+        [
+          1773,
+          0,
+          147,
+          80,
+          2
+        ],
+        [
+          291,
+          0,
+          1222,
+          1080,
+          2
+        ],
+        [
+          1831,
+          0,
+          89,
+          78,
+          2
+        ],
+        [
+          17,
+          464,
+          11,
+          19,
+          1
+        ],
+        [
+          96,
+          0,
+          140,
+          476,
+          1
+        ],
+        [
+          296,
+          0,
+          1092,
+          501,
+          1
+        ],
+        [
+          1513,
+          0,
+          407,
+          198,
+          1
+        ],
+        [
+          1520,
+          242,
+          392,
+          145,
+          1
+        ],
+        [
+          1484,
+          447,
+          15,
+          18,
+          1
+        ],
+        [
+          1884,
+          467,
+          7,
+          13,
+          1
+        ],
+        [
+          10,
+          665,
+          7,
+          13,
+          1
+        ],
+        [
+          57,
+          809,
+          23,
+          117,
+          1
+        ]
+      ],
+      "patches_outside_clock": 5360,
+      "skipped_age_samples": 0,
+      "profiles": [],
+      "congested_samples": 0,
+      "metric_samples": 0,
+      "budget_2mbps_excess_bytes": 879018492,
+      "budget_2mbps_excess_including_startup_bytes": 915626423,
+      "displayed_age_ms": {
+        "samples": 600,
+        "p50": 133.09,
+        "p95": 185.92,
+        "max": 211.03
+      },
+      "missing_display_samples": 0,
+      "exposure": {
+        "samples": 231,
+        "input_changes": 0,
+        "wallpaper_engine_running": true,
+        "taskbar_seconds_enabled": true,
+        "wallpaper_grid_per_sample": 220,
+        "covered_samples": 82,
+        "unknown_points": 0,
+        "max_covered_points": 2
+      },
+      "session_parts": {
+        "first_image": 2322542,
+        "normal_image": 928584414,
+        "resync_image": 0,
+        "pointer_shape": 301,
+        "header": 292802,
+        "flags": 14470,
+        "health": 42394
+      },
+      "session_total": 931256923,
+      "session_resyncs": 0,
+      "session_broken_base": 0,
+      "session_length_errors": 0,
+      "passed": false,
+      "failure": "AssertionError",
+      "line": 314
+    }
+  ]
+}

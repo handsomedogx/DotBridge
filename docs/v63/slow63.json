@@ -1,0 +1,41 @@
+{
+  "utc": "2026-12-28T07:11:26.544825+00:00",
+  "route": "WSS loopback",
+  "synthetic": true,
+  "slow": {
+    "paints": 6,
+    "versions": [
+      1,
+      4,
+      13,
+      22,
+      30,
+      39
+    ],
+    "max_decoder_queue": 1,
+    "max_unacked": 1,
+    "max_queue_bytes": 14975,
+    "merged": 41,
+    "stale_base": 0,
+    "captures": 49,
+    "delay_ms": 230,
+    "decode_ms": 420,
+    "receipt_ms": [
+      80,
+      64,
+      65,
+      64,
+      63,
+      63
+    ]
+  },
+  "caught_up_checked_ms": 921,
+  "discarded_packet_resync_ms": 1812,
+  "damaged_base_recovered": true,
+  "lost_fragment_bytes": 16384,
+  "lost_fragment_recovery_ms": 2007,
+  "paints_during_fragment_recovery": 1,
+  "restart_full": true,
+  "post_restart_route": "HTTPS",
+  "commands": 6
+}

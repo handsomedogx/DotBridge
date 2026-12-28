@@ -1,0 +1,42 @@
+{
+  "stage": "start-menu",
+  "started": true,
+  "clicked": true,
+  "opened": true,
+  "route": "WSS",
+  "first_ms": 284,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "connections": [
+    {
+      "stage": "start-menu",
+      "first_ms": 284
+    }
+  ],
+  "found": true,
+  "hit": true,
+  "different_from_foreground": true,
+  "point": [
+    816,
+    311
+  ],
+  "receipt": {
+    "observed": 11,
+    "at_send": 20,
+    "same_window": true,
+    "same_epoch": true,
+    "target_changes": 1,
+    "age_ms": 250,
+    "http": 200,
+    "status": "sent",
+    "reason": null,
+    "target": null,
+    "change": null,
+    "completed": 1,
+    "receipt_ms": 132
+  },
+  "new_window": true,
+  "visible_ms": 412.8
+}
