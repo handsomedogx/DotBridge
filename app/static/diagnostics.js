@@ -73,7 +73,7 @@ class ConnectionDiagnostics {
     const supported = this.available;
     for (const option of select.options) {
       const disabled = isCompatMode(option.value) ? !live.supportsCompat :
-        option.value !== 'auto' && !!supported && !supported.includes(option.value);
+        !live.rtcEnabled || (option.value !== 'auto' && !!supported && !supported.includes(option.value));
       if (option.disabled !== disabled) option.disabled = disabled;
     }
     const apply = $('applyConnection');
@@ -128,7 +128,7 @@ class ConnectionDiagnostics {
   async copy() {
     const metrics = [...$('diagnostics').querySelectorAll('.quality dl > div')].map(row =>
       row.querySelector('dt').textContent + ' ' + row.querySelector('dd').textContent);
-    const report = ['DotBridge V6.3 · 画面连接诊断', $('diagnosticConfig').textContent,
+    const report = [live.portable ? 'DotBridge V6.4 Portable · 画面连接诊断' : 'DotBridge V6.3 · 画面连接诊断', $('diagnosticConfig').textContent,
       $('diagBudget').textContent, metrics.join(' · '), $('diagPressure').textContent,
       $('diagnosticStage').textContent, $('diagnosticFailure').textContent,
       ...this.events.map(item => this.line(item))].filter(Boolean).join('\n');

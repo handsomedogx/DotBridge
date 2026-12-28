@@ -1,10 +1,33 @@
-# DotBridge V6.3 · Windows 实时工作台
+# DotBridge V6.4 Portable · Windows x64
 
-`main` 默认运行 V6.3（`986e360`）。Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。UI Automation 按需提供控件树、目标和焦点校验。无需浏览器扩展。
+**便携版只需 `DotBridge.exe`。** 首次打开后生成、复制并保存访问密码。填写已有的固定域名和 Cloudflare Tunnel Token，保存后点击「启动服务」。已有 V6.3 的用户可选择「导入 .env」。退出程序后原位替换 EXE 即可更新，本机设置独立保存在当前 Windows 用户目录。
+
+[便携版使用指南](docs/v64/README.md) · [旧版导入与换机](docs/v64/migration.md) · [验收报告与限制](docs/v64/acceptance.md)
+
+默认使用 WSS 传输二进制画面差分，HTTPS 长轮询备用。不需要配置中继。登录启动、最小化到托盘和断线恢复都在 GUI 中设置。关闭窗口会保留托盘，点击「退出」才会结束本实例和子进程。
+
+## 从源码构建单文件
+
+在 Windows x64 上准备 Python 3.13、uv 和经核验的 cloudflared 2026.12.2 x64。构建脚本校验连接器 SHA256，只向包中添加前端资源和指定的可执行依赖。建议在干净的 Git 工作树构建。构建机上的 Python 和构建工具无需复制给用户。
+
+```powershell
+uv venv --python 3.13
+uv pip install -r requirements-portable.txt
+.\Build-Portable.ps1
+Get-FileHash -Algorithm SHA256 .\dist\DotBridge.exe
+```
+
+输出为 `dist\DotBridge.exe` 及单独的 SHA256 文本。开发测试还需执行 `uv pip install -r requirements-dev.txt`。启动源码 GUI 可运行 `.\.venv\Scripts\python.exe portable_entry.py`，与 EXE 共用用户配置。登录启动任务只能由 EXE 设置。
+
+## V6.3 架构与源码工作台
+
+以下章节介绍从 `986e360` 延续的核心能力及独立的 Python 启动方式。PowerShell 旧入口继续使用 .env 和原有 WebRTC 选项。使用便携版时无需执行下列安装步骤。
+
+Windows 通过 DXGI 捕获物理桌面，经 WebRTC、WSS 或 HTTPS 发送变化的像素。浏览器直接在 Canvas 上还原。UI Automation 按需提供控件树、目标和焦点校验。无需浏览器扩展。
 
 [V6.3 画面一致性、实机验收与回退](docs/v63/acceptance.md) · [V6.2 历史对照](docs/v62/acceptance.md)
 
-## 启动工作台
+## 启动源码工作台
 
 在已登录、未锁屏的 Windows 桌面上，打开普通用户 PowerShell，进入仓库根目录。已配置固定 Cloudflare 隧道时，直接运行以下命令即可同时启用本机和固定域名访问。
 

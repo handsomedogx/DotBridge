@@ -54,6 +54,17 @@ class Settings:
     turn_credential: str = field(default="", repr=False)
     turn_expires_at: int = 0
     ice_policy: str = "all"
+    portable: bool = False
+    rtc_enabled: bool | None = None
+    default_mode: str = "ai"
+    recover: bool = True
+
+    def password_matches(self, password):
+        if self.portable:
+            from app.portable.store import verify_password
+
+            return verify_password(password, self.password)
+        return secrets.compare_digest(password.encode(), self.password.encode())
 
     def ice_servers(self):
         if self.cf_turn_key_id:
@@ -113,6 +124,8 @@ class Settings:
         return servers, "all"
 
     def __post_init__(self):
+        if self.rtc_enabled is None:
+            object.__setattr__(self, "rtc_enabled", not self.portable)
         if (self.cf_turn_key_id or self.cf_turn_key_api_token) and (
             not re.fullmatch(r"[a-fA-F0-9]{32}", self.cf_turn_key_id)
             or not re.fullmatch(r"[!-~]{1,1024}", self.cf_turn_key_api_token)

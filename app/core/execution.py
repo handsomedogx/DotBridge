@@ -155,7 +155,8 @@ async def perform(
                 # Cancellation always releases the button in the adapter's finally.
                 def cancelled():
                     return (
-                        bridge.active != command.action_id
+                        not bridge.desktop_available()
+                        or bridge.active != command.action_id
                         or bridge.owner is not session
                         or bridge.now() >= bridge.until
                         or (

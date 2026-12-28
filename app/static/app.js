@@ -71,11 +71,12 @@ const live = new LiveScreen($('screen'), $('pointerCanvas'), {
 
 const profileNames = {ai:'AI 节流',balanced:'平衡',smooth:'流畅'};
 let limits = {ai:{fps:8,mbps:2},balanced:{fps:15,mbps:4},smooth:{fps:30,mbps:8}};
-function configureDisplay(adaptive, profiles) {
+function configureDisplay(adaptive, profiles, defaultMode) {
   live.adaptive = adaptive === true && typeof live.setProfile === 'function';
   $('profilePicker').hidden = !live.adaptive;
   if (!live.adaptive) return;
   if (profiles) limits = profiles;
+  if (defaultMode && defaultMode !== live.profile) live.setProfile(defaultMode);
   for (const option of $('streamProfile').options) {
     const selected = limits[option.value];
     if (!selected || !Number.isFinite(selected.mbps) || !Number.isFinite(selected.fps)) continue;
@@ -133,6 +134,25 @@ if (compatToggle && live.supportsCompat) {
     option.hidden = option.disabled = false;
     if (!isRemote) option.textContent = option.textContent.replace('WSS','WS').replace('HTTPS','HTTP');
   }
+}
+
+// Apply server defaults once per login or reload. Status polling must not
+// silently undo a user's chosen transport or switch profiles mid-stream.
+function configureConnection({portable, rtc_enabled, recover}) {
+  live.portable = portable === true;
+  live.rtcEnabled = rtc_enabled !== false;
+  live.recover = recover !== false;
+  if (compatToggle) compatToggle.hidden = !live.supportsCompat || !live.rtcEnabled;
+  for (const option of $('connectionMode').options) {
+    if (!isCompatMode(option.value)) {
+      option.hidden = option.disabled = !live.rtcEnabled;
+    }
+    if (live.portable && option.value === 'compat') {
+      option.textContent = isRemote ? '自动 · WSS / HTTPS' : '自动 · WS / HTTP';
+    }
+    if (live.portable && option.value === 'auto') option.textContent = 'WebRTC 优先';
+  }
+  if (live.portable || !live.rtcEnabled) live.setMode('compat');
 }
 
 function streamBytes(bytes) {
@@ -230,7 +250,7 @@ function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, pro
   const knownPair = candidates?.length === 2 && candidates.every(Boolean);
   const mode = !knownPair ? '' : route === 'TURN' ? 'TURN 中继' : route === '直连' ? '直连' : '';
   const transport = route === 'TURN' ? relayProtocol : protocol;
-  $('streamRoute').textContent = compat ? '兼容 ' + route : mode ?
+  $('streamRoute').textContent = compat ? (live.portable ? route : '兼容 ' + route) : mode ?
     [mode, transport?.toUpperCase()].filter(Boolean).join(' ') :
     state === 'connecting' ? '协商中' : '路径未知';
   $('streamDelay').textContent = 'RTT ' + streamDelay(rtt);
@@ -238,7 +258,7 @@ function streamMetrics({state, fps, bps, rtt, route, totalBytes, candidates, pro
   $('streamAge').textContent = '帧龄 ' + frameDuration(ageMs);
   $('streamRate').textContent = '↑ ' + streamBytes(bps) + (Number.isFinite(bps) ? '/s' : '');
   $('streamTotal').textContent = '累计 ' + streamBytes(totalBytes);
-  const path = compat ? [
+  const path = compat || live.rtcEnabled === false ? [
     ['WSS','HTTPS'].includes(route) ? '二进制差分画面经 Cloudflare Tunnel 传输' : '二进制差分画面经本机连接传输',
     ['HTTPS','HTTP'].includes(route) ? 'RTT 为请求耗时扣除服务端等待时间的估值，含数据下载' : 'RTT 为画面通道探测往返时间'
   ] : [
@@ -468,13 +488,15 @@ function connected(online) {
 
 async function status(initial = false) {
   const version = revision;
-  const {device, control, csrf: token, adaptive, profiles, sync_protocol} = await api('status');
+  const data = await api('status');
+  const {device, control, csrf: token, adaptive, profiles, sync_protocol} = data;
   if (version !== revision) return;
   csrf = token;
   connected(true);
   live.syncProtocol = sync_protocol;
   $('syncLatest').hidden = !(sync_protocol===1 && typeof live.canSync==='function');
-  configureDisplay(adaptive,profiles);
+  if (initial) configureConnection(data);
+  configureDisplay(adaptive,profiles,initial && data.default_mode);
   $('machine').textContent = device.name;
   const {screen: s, monitors} = device;
   deviceScreen = s;
