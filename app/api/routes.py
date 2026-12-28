@@ -104,6 +104,10 @@ def routes(bridge: Bridge, public_origin=None):
             "adaptive": True,
             "sync_protocol": 1,
             "profiles": PROFILES,
+            "portable": bridge.config.portable,
+            "rtc_enabled": bridge.config.rtc_enabled,
+            "default_mode": bridge.config.default_mode,
+            "recover": bridge.config.recover,
             "csrf": session.csrf,
             "control": bridge.lease(session),
             "frame_id": current,
@@ -152,7 +156,14 @@ def routes(bridge: Bridge, public_origin=None):
         async with gate:
             verify(request)
 
-    @router.post("/live/config", dependencies=[Depends(check_access)])
+    async def check_rtc_access(request: Request):
+        # Enforce the local transport policy before allocating a peer or
+        # contacting a TURN provider, even for stale or custom clients.
+        await check_access(request)
+        if not bridge.config.rtc_enabled:
+            raise HTTPException(403, "rtc_disabled")
+
+    @router.post("/live/config", dependencies=[Depends(check_rtc_access)])
     async def config(request: Request, body: Body):
         failure = None
         async with issue_gate:
@@ -279,7 +290,7 @@ def routes(bridge: Bridge, public_origin=None):
             headers={"X-Accel-Buffering": "no"},
         )
 
-    @router.post("/live/prepare", dependencies=[Depends(check_access)])
+    @router.post("/live/prepare", dependencies=[Depends(check_rtc_access)])
     async def prepare(request: Request, model: RelayRequest):
         async with gate:
             session = verify(request)
@@ -299,7 +310,7 @@ def routes(bridge: Bridge, public_origin=None):
             stream.stop()
             raise
 
-    @router.post("/live/cancel")
+    @router.post("/live/cancel", dependencies=[Depends(check_rtc_access)])
     async def cancel(model: RelayCancel, session: Current):
         bridge.require_owner(session)
         stream = bridge.live
@@ -311,7 +322,7 @@ def routes(bridge: Bridge, public_origin=None):
             stream.stop()
         return {"status": "ok"}
 
-    @router.post("/live/offer", dependencies=[Depends(check_access)])
+    @router.post("/live/offer", dependencies=[Depends(check_rtc_access)])
     async def offer(request: Request, model: Offer):
         async with gate:
             session = verify(request)

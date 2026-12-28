@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, nullcontext
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from mss.exception import ScreenShotError
 
@@ -49,6 +49,8 @@ def create_app(
                 await bridge.live.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+    app.state.bridge = bridge
 
     @app.middleware("http")
     async def security(request: Request, call_next):
@@ -150,6 +152,9 @@ def create_app(
 
     @app.get("/")
     def console():
+        if settings.portable:
+            html = (STATIC / "index.html").read_text(encoding="utf-8")
+            return HTMLResponse(html.replace("V6.3", "V6.4 Portable"))
         return FileResponse(STATIC / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

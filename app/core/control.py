@@ -63,6 +63,7 @@ class Bridge:
         self.live = None
         self.capture_factory = None
         self.legacy_snapshots = legacy_snapshots
+        self.desktop_available = lambda: True
 
     def log(
         self, event: str, outcome="ok", *, elapsed_ms=None, image_bytes=0, reason=None
@@ -118,7 +119,7 @@ class Bridge:
             self.failures.popleft()
         if len(self.failures) >= 8:
             raise HTTPException(429, "rate_limit")
-        if not secrets.compare_digest(password.encode(), self.config.password.encode()):
+        if not self.config.password_matches(password):
             self.failures.append(now)
             raise HTTPException(401, "invalid_password")
         old = self.sessions.get(previous)
@@ -157,6 +158,8 @@ class Bridge:
             self.require_owner(session)
             self.clear("release")
         elif command == "acquire":
+            if not self.desktop_available():
+                raise HTTPException(503, "desktop_unavailable")
             if self.owner and self.owner is not session:
                 raise HTTPException(423, "locked")
             self.owner = session
@@ -166,6 +169,8 @@ class Bridge:
 
     def require_owner(self, session):
         self.expire()
+        if not self.desktop_available():
+            raise HTTPException(503, "desktop_unavailable")
         if self.owner is not session:
             raise HTTPException(423, "no_control")
 
@@ -327,6 +332,8 @@ class Bridge:
     def dispatch(
         self, action: Step, frame: Frame, target, cancelled=None, final_check=None
     ):
+        if not self.desktop_available():
+            raise HTTPException(503, "desktop_unavailable")
         try:
             if isinstance(action, Click):
                 self.adapter.click(*target, action.button, action.count)

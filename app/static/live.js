@@ -200,14 +200,16 @@ class LiveScreen {
 
   setMode(mode) {
     if (!['auto','udp','tcp','tls','compat','https'].includes(mode)) return;
+    if (this.rtcEnabled === false && mode !== 'compat' && mode !== 'https') return;
     this.mode = mode;
-    const label = {auto:'自动',compat:'兼容模式',https:'仅 HTTPS 差分'}[mode];
+    const label = {auto:'自动',compat:this.portable ? '二进制差分' : '兼容模式',https:'仅 HTTPS 差分'}[mode];
     this.log(null, '模式已选择',label || '强制 TURN ' + mode.toUpperCase());
     if (this.active) this.start();
   }
 
   start() {
     this.stop();
+    this.pollFailures = 0;
     this.active = true;
     this.connect();
   }
@@ -240,6 +242,17 @@ class LiveScreen {
     this.stop();
     this.active = true; // the user can explicitly reconnect without taking another lease
     this.onState({state:'offline',healthy:false,route:'—'});
+    if (this.portable && link.compat === 'http') {
+      // The first WS -> HTTP fallback is always available. Only subsequent
+      // transport failures count as retries. Never acquire a lease here.
+      if (!retry || !this.recover || this.pollFailures >= 5) {
+        return this.log(null,'已暂停重试','在连接诊断中应用设置以重连',true,true);
+      }
+      const delay = 2 ** this.pollFailures++;
+      this.log(null,'等待重连',delay+' s');
+      this.retry = setTimeout(() => this.connect(null,'http'),delay*1000);
+      return;
+    }
     if (retry && (link.compat || (this.mode==='auto' && !this.forced && !canRelay))) {
       const path = link.compat ? 'http' : 'ws';
       this.log(null,path==='ws' ? '自动切换 WebSocket' : '使用 HTTP 二进制差分');
@@ -270,7 +283,7 @@ class LiveScreen {
     try {
       link.options = await this.screenOptions();
       if (this.link !== link) return;
-      if (compat || this.mode==='compat' || this.mode==='https') {
+      if (this.rtcEnabled === false || compat || this.mode==='compat' || this.mode==='https') {
         return await this.connectCompat(link,compat || (this.mode==='https'?'http':'ws'));
       }
       if (typeof RTCPeerConnection !== 'function' && this.mode==='auto') {
@@ -421,7 +434,7 @@ class LiveScreen {
     link.compat = transport;
     const secure = location.protocol === 'https:';
     const name = link.route = transport==='ws' ? (secure?'WSS':'WS') : (secure?'HTTPS':'HTTP');
-    this.log(link,'申请兼容画面',name,false,true);
+    this.log(link,this.portable ? '申请差分画面' : '申请兼容画面',name,false,true);
     if (transport === 'ws' && typeof WebSocket !== 'function') {
       return this.lost(link,'浏览器未提供 WebSocket');
     }
@@ -656,6 +669,10 @@ class LiveScreen {
       this.log(link,'画面已同步',link.route,false,true);
     }
     link.wasHealthy = healthy;
+    if (healthy && link.confirmedFrame) {
+      link.stableSince ??= now;
+      if (now - link.stableSince >= 5000) this.pollFailures = 0;
+    } else link.stableSince = null;
     const state = recovering ? 'recovering' :
       healthy ? (now - link.painted > 1100 && !delayed ? 'static' : 'live') :
       link.frame || (link.firstPing && now - link.firstPing > 2000) ? 'stale' : 'connecting';
