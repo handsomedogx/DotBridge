@@ -4,3 +4,5 @@ mss==10.2.0
 pillow==13.0.0
 python-dotenv==1.2.5
 comtypes==1.5.1
+aiortc==1.18.0
+numpy==2.5.5

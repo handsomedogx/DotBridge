@@ -34,10 +34,11 @@ class Session:
     csrf: str
     expires: float
     receipts: dict[str, dict] = field(default_factory=dict, repr=False)
+    streaming: bool = True
 
 
 class Bridge:
-    def __init__(self, settings: Settings, adapter, clock):
+    def __init__(self, settings: Settings, adapter, clock, *, legacy_snapshots=False):
         self.config = settings
         self.adapter = adapter
         self.now = clock
@@ -55,6 +56,9 @@ class Bridge:
         self.window_choices: dict[str, dict] = {}
         self.window_until = 0
         self.copy_grant: tuple[str, int, float] | None = None
+        self.live = None
+        self.capture_factory = None
+        self.legacy_snapshots = legacy_snapshots
 
     def log(
         self, event: str, outcome="ok", *, elapsed_ms=None, image_bytes=0, reason=None
@@ -72,6 +76,9 @@ class Bridge:
         )
 
     def clear(self, reason: str):
+        if self.live:
+            self.live.stop()
+            self.live = None
         self.active = None
         self.window_choices.clear()
         self.copy_grant = None
@@ -114,7 +121,10 @@ class Bridge:
             raise HTTPException(429, "session_limit")
         sid = secrets.token_urlsafe(32)
         session = Session(
-            origin, secrets.token_urlsafe(32), now + self.config.session_ttl
+            origin,
+            secrets.token_urlsafe(32),
+            now + self.config.session_ttl,
+            streaming=not self.legacy_snapshots,
         )
         self.sessions[sid] = session
         self.log("login")
@@ -158,6 +168,8 @@ class Bridge:
 
     def screen(self, session, options: Snapshot, *, observe=False):
         self.require_owner(session)
+        if session.streaming and not observe:
+            raise HTTPException(409, "stale_frame")
         if self.active:
             raise HTTPException(409, "in_progress")
         region = options.region.model_dump() if options.region else None
@@ -268,13 +280,17 @@ class Bridge:
         if self.active:
             raise HTTPException(409, "in_progress")
         frame = self.frame
-        if (
+        if session.streaming:
+            if not self.live or not hasattr(request, "actions"):
+                raise HTTPException(409, "stale_frame")
+            frame = self.live.checked(request.frame_id)
+        elif (
             frame is None
             or frame.id != request.frame_id
             or self.now() >= self.frame_until
         ):
             raise HTTPException(409, "stale_frame")
-        if not frame.matches(self.adapter.device()) or self.now() >= self.frame_until:
+        elif not frame.matches(self.adapter.device()) or self.now() >= self.frame_until:
             self.frame = None
             raise HTTPException(409, "stale_frame")
         # Validate the entire plan before the first irreversible input.
@@ -291,7 +307,7 @@ class Bridge:
             "total": len(request.actions) if hasattr(request, "actions") else 1,
             "physical": None,
             "elapsed_ms": 0,
-            "frame_id": None,
+            "frame_id": frame.id if session.streaming else None,
             "sent": None,
             "captured": False,
             "goal": "unverified",

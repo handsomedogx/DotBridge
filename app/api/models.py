@@ -14,6 +14,14 @@ class Login(Body):
     password: str = Field(max_length=256, repr=False)
 
 
+class Offer(Body):
+    sdp: str = Field(min_length=1, max_length=30000, repr=False)
+
+
+class TreeRequest(Body):
+    frame_id: str = Field(min_length=1, max_length=64)
+
+
 class Region(Body):
     x: int
     y: int

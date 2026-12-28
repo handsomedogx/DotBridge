@@ -1,5 +1,5 @@
 [CmdletBinding(SupportsShouldProcess)]
-param([ValidateRange(1024, 65535)][int]$Port = 8765)
+param([ValidateRange(1024, 65535)][int]$Port = 18765)
 
 $ErrorActionPreference = 'Stop'
 $listener = Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $Port -ErrorAction SilentlyContinue

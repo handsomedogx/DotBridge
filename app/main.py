@@ -1,7 +1,7 @@
 import argparse
 import socket
 import time
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -24,11 +24,29 @@ def error(status, detail):
 
 
 def create_app(
-    settings=None, *, adapter=None, clock=time.monotonic, public_origin=None
+    settings=None,
+    *,
+    adapter=None,
+    clock=time.monotonic,
+    public_origin=None,
+    capture_factory=None,
+    legacy_snapshots=False,
 ):
     settings = settings or Settings.load()
-    bridge = Bridge(settings, adapter or WindowsAdapter(), clock)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    bridge = Bridge(
+        settings, adapter or WindowsAdapter(), clock, legacy_snapshots=legacy_snapshots
+    )
+    bridge.capture_factory = capture_factory
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            if bridge.live:
+                await bridge.live.close()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     local = f"http://{HOST}:{settings.port}"
 
     @app.middleware("http")
@@ -58,7 +76,11 @@ def create_app(
         request.state.origin = origin
         request.state.remote = origin != local
         request.state.cookie = (
-            "__Host-dotbridge" if request.state.remote else "dotbridge"
+            "__Host-dotbridge"
+            if request.state.remote
+            else (
+                "dotbridge" if settings.port == 8765 else f"dotbridge-{settings.port}"
+            )
         )
         if (request.method == "POST" or "origin" in headers) and headers.getlist(
             "origin"

@@ -7,9 +7,19 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
-from app.api.models import Action, ActionReference, Body, Execution, Login, Snapshot
+from app.api.models import (
+    Action,
+    ActionReference,
+    Body,
+    Execution,
+    Login,
+    Offer,
+    Snapshot,
+    TreeRequest,
+)
 from app.core.control import Bridge, Session
 from app.core.execution import perform
+from app.core.stream import LiveStream
 
 
 def routes(bridge: Bridge):
@@ -64,15 +74,18 @@ def routes(bridge: Bridge):
 
     @router.get("/status")
     def status(session: Current):
+        live = bridge.live
+        current = None
+        if bridge.owner is session:
+            if live and live.healthy() and live.ack == live.frame.id:
+                current = live.ack
+            elif bridge.frame and bridge.now() < bridge.frame_until:
+                current = bridge.frame.id
         return {
             "device": bridge.adapter.device(),
             "csrf": session.csrf,
             "control": bridge.lease(session),
-            "frame_id": bridge.frame.id
-            if bridge.owner is session
-            and bridge.frame
-            and bridge.now() < bridge.frame_until
-            else None,
+            "frame_id": current,
         }
 
     @router.get("/logs")
@@ -118,11 +131,56 @@ def routes(bridge: Bridge):
         async with gate:
             verify(request)
 
+    @router.post("/live/config")
+    async def config(session: Current, body: Body):
+        bridge.require_owner(session)
+        return {
+            "iceServers": bridge.config.ice_servers(),
+            "iceTransportPolicy": bridge.config.ice_policy,
+        }
+
+    @router.post("/live/offer", dependencies=[Depends(check_access)])
+    async def offer(request: Request, model: Offer):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            if bridge.active:
+                raise HTTPException(409, "in_progress")
+            if bridge.live:
+                bridge.live.stop()
+            bridge.frame = None
+            session.streaming = True
+            stream = bridge.live = LiveStream(bridge, session)
+        # Slow ICE gathering never blocks emergency stop.
+        try:
+            return await stream.negotiate(model.sdp)
+        except BaseException:
+            stream.stop()
+            raise
+
+    @router.post("/tree", dependencies=[Depends(check_access)])
+    async def tree(request: Request, model: TreeRequest):
+        async with gate:
+            session = verify(request)
+            bridge.require_owner(session)
+            stream = bridge.live
+            if not stream:
+                raise HTTPException(409, "stale_frame")
+        result = await run_in_threadpool(stream.read_tree, model.frame_id)
+        async with gate:
+            bridge.require_owner(session)
+            if not stream.healthy() or result["window_id"] != stream.window_id:
+                raise HTTPException(409, "stale_frame")
+            bridge.renew(session)
+            return {**result, "control": bridge.lease(session)}
+
     @router.post("/execute", dependencies=[Depends(check_access)])
     async def execute(command: Execution, request: Request):
         started = time.perf_counter()
         async with gate:
             session = verify(request)
+            if session.streaming:
+                command.refresh = False
             try:
                 source = await run_in_threadpool(
                     bridge.reserve, session, command, command.actions[0]
@@ -135,7 +193,8 @@ def routes(bridge: Bridge):
                     reason=exc.detail,
                 )
                 raise
-            # Consume the source frame once, even if the browser loses the reply.
+            # V4 one-shot images are consumed. Live frames stay valid until
+            # superseded or unhealthy. Both paths reserve the action ID once.
             bridge.active = command.action_id
             bridge.frame = None
             saved = session.receipts[command.action_id]

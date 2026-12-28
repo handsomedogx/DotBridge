@@ -21,15 +21,46 @@ def initialize():
 @dataclass(frozen=True)
 class Settings:
     password: str = field(repr=False)
-    port: int = 8765
+    port: int = 18765
     session_ttl: int = 3600
     lease_ttl: int = 90
     frame_ttl: int = 30
     allowed_mail: str | None = None
     cf_tunnel_token: str = field(default="", repr=False)
     cf_hostname: str = ""
+    stun_url: str = ""
+    turn_url: str = ""
+    turn_user: str = field(default="", repr=False)
+    turn_credential: str = field(default="", repr=False)
+    ice_policy: str = "all"
+
+    def ice_servers(self):
+        servers = []
+        if self.stun_url:
+            servers.append({"urls": self.stun_url})
+        if self.turn_url:
+            servers.append(
+                {
+                    "urls": self.turn_url,
+                    "username": self.turn_user,
+                    "credential": self.turn_credential,
+                }
+            )
+        return servers
 
     def __post_init__(self):
+        if self.ice_policy not in ("all", "relay") or (
+            self.ice_policy == "relay" and not self.turn_url
+        ):
+            raise ValueError("Invalid ICE policy or TURN missing")
+        if self.stun_url and not self.stun_url.startswith("stun:"):
+            raise ValueError("Invalid STUN URL")
+        if self.turn_url and not (
+            self.turn_url.startswith(("turn:", "turns:"))
+            and self.turn_user
+            and self.turn_credential
+        ):
+            raise ValueError("Missing TURN URL or credentials")
         if not 24 <= len(self.password.strip()) <= 256:
             raise ValueError(
                 "Set a random DOTBRIDGE_PASSWORD (24–256 characters) or run --init"
@@ -54,4 +85,9 @@ class Settings:
             allowed_mail=values.get("DOTBRIDGE_ALLOWED_MAIL") or None,
             cf_tunnel_token=values.get("DOTBRIDGE_CF_TUNNEL_TOKEN") or "",
             cf_hostname=values.get("DOTBRIDGE_CF_HOSTNAME") or "",
+            stun_url=values.get("DOTBRIDGE_STUN_URL") or "",
+            turn_url=values.get("DOTBRIDGE_TURN_URL") or "",
+            turn_user=values.get("DOTBRIDGE_TURN_USER") or "",
+            turn_credential=values.get("DOTBRIDGE_TURN_CREDENTIAL") or "",
+            ice_policy=values.get("DOTBRIDGE_ICE_POLICY") or "all",
         )

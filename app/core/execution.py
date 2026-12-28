@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.models import Drag, Element, Execution, Expect, Key, Point, Window
 from app.core import guard
+from app.core.content import extract_content
 from app.core.control import Bridge, Session
 from app.core.screen import Frame, capture_frame
 
@@ -50,6 +51,7 @@ async def perform(
     observed = None
     deadline = 0
     receipt = session.receipts[command.action_id]
+    stream = bridge.live if source.mode == "live" else None
 
     def active():
         bridge.expire()
@@ -72,6 +74,26 @@ async def perform(
         }
 
     def preflight(step):
+        if source.mode == "live":
+            if (
+                not stream
+                or not stream.healthy()
+                or stream.window_id != window
+                or source.focus != stream.frame.focus
+            ):
+                return "stale_frame"
+            # A second coordinate must still refer to the same painted pixels.
+            # Keyboard sequences may update text within the verified window.
+            target_id = (
+                source.id
+                if not completed or isinstance(step, Point)
+                else stream.frame.id
+            )
+            try:
+                stream.checked(target_id)
+            except HTTPException as exc:
+                return exc.detail
+            return None
         if not baseline.matches(adapter.device()):
             return "screen_changed"
         if batch:
@@ -88,9 +110,21 @@ async def perform(
             return "focus_changed"
         return None
 
+    def dispatch_checked(step, target, cancelled=None):
+        # Check the live version on the input thread, immediately before delivery.
+        if source.mode == "live":
+            try:
+                reason = preflight(step)
+            except (OSError, RuntimeError, ScreenShotError):
+                reason = "screen_changed"
+            if reason:
+                raise HTTPException(409, reason)
+        bridge.dispatch(step, baseline, target, cancelled)
+
     def capture():
         return capture_frame(adapter, adapter.device(), source.mode, source.region)
 
+    window = stream.window_id if stream else None
     reason = None
     for index, step in enumerate(command.actions):
         last = index + 1 == len(command.actions)
@@ -100,7 +134,7 @@ async def perform(
             if not active():
                 return reply("paused", "stopped")
         try:
-            reason = await run_in_threadpool(preflight, step)
+            reason = None if stream else await run_in_threadpool(preflight, step)
         except (OSError, RuntimeError, ScreenShotError):
             reason = "screen_changed"
         if reason:
@@ -113,13 +147,13 @@ async def perform(
             async with gate:
                 if not active():
                     return reply("paused", "stopped")
-                if bridge.now() >= bridge.frame_until:
+                if not stream and bridge.now() >= bridge.frame_until:
                     return reply("paused", "stale_frame")
                 target = bridge.resolve(baseline, step)
                 if copying and hasattr(adapter, "clipboard_sequence"):
                     before = adapter.clipboard_sequence()
                 if not isinstance(step, Drag):
-                    await run_in_threadpool(bridge.dispatch, step, baseline, target)
+                    await run_in_threadpool(dispatch_checked, step, target)
             if isinstance(step, Drag):
                 # Let emergency stop through while the adapter holds the mouse.
                 # Cancellation always releases the button in the adapter's finally.
@@ -128,11 +162,10 @@ async def perform(
                         bridge.active != command.action_id
                         or bridge.owner is not session
                         or bridge.now() >= bridge.until
+                        or (stream and not stream.healthy())
                     )
 
-                await run_in_threadpool(
-                    bridge.dispatch, step, baseline, target, cancelled
-                )
+                await run_in_threadpool(dispatch_checked, step, target, cancelled)
         except HTTPException as error:
             uncertain = error.status_code == 503 or (
                 isinstance(step, Drag) and error.detail == "stopped"
@@ -175,6 +208,24 @@ async def perform(
                         min(bridge.until, bridge.now() + 15),
                     )
         if not step.expect and not (last and command.refresh):
+            continue
+
+        if stream:
+            # Explicit expectations only read UIA. Never capture or replace pixels.
+            if not stream.healthy() or adapter.focus() != source.focus:
+                return reply("paused", "focus_changed")
+            tree = await run_in_threadpool(
+                adapter.accessibility, source.focus, source.region
+            )
+            if not active() or adapter.focus() != source.focus:
+                return reply("paused", "focus_changed")
+            tree["content"] = extract_content(tree)
+            outcome = match_goal(tree, step.expect)
+            if outcome != "matched":
+                goal = outcome
+                return reply("paused", "expectation_failed")
+            if last:
+                goal = "matched"
             continue
 
         # Check explicit postconditions against a fresh view. Only the final image
